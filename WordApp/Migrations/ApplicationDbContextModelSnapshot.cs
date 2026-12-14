@@ -22,6 +22,126 @@ namespace WordApp.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("WordApp.Models.AiBatchJob", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime?>("CompletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("completed_at");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("CurrentWord")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("current_word");
+
+                    b.Property<string>("ErrorMessage")
+                        .HasColumnType("text")
+                        .HasColumnName("error_message");
+
+                    b.Property<int>("FailedCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("failed_count");
+
+                    b.Property<string>("FilterSummary")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("filter_summary");
+
+                    b.Property<string>("Model")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("model");
+
+                    b.Property<bool>("OverwriteExisting")
+                        .HasColumnType("boolean")
+                        .HasColumnName("overwrite_existing");
+
+                    b.Property<int>("ProcessedCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("processed_count");
+
+                    b.Property<int>("SkippedCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("skipped_count");
+
+                    b.Property<DateTime?>("StartedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("started_at");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer")
+                        .HasColumnName("status");
+
+                    b.Property<int>("SucceededCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("succeeded_count");
+
+                    b.Property<int>("TotalCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("total_count");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedAt")
+                        .HasDatabaseName("ix_ai_batch_jobs_created_at");
+
+                    b.ToTable("ai_batch_jobs");
+                });
+
+            modelBuilder.Entity("WordApp.Models.AiBatchJobItem", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("BatchJobId")
+                        .HasColumnType("integer")
+                        .HasColumnName("batch_job_id");
+
+                    b.Property<string>("ErrorMessage")
+                        .HasColumnType("text")
+                        .HasColumnName("error_message");
+
+                    b.Property<DateTime?>("ProcessedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("processed_at");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer")
+                        .HasColumnName("status");
+
+                    b.Property<int>("WordId")
+                        .HasColumnType("integer")
+                        .HasColumnName("word_id");
+
+                    b.Property<string>("WordText")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("word_text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BatchJobId", "Status")
+                        .HasDatabaseName("ix_ai_batch_job_items_job_status");
+
+                    b.ToTable("ai_batch_job_items");
+                });
+
             modelBuilder.Entity("WordApp.Models.GrammarNote", b =>
                 {
                     b.Property<int>("Id")
@@ -317,6 +437,22 @@ namespace WordApp.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("words");
+                });
+
+            modelBuilder.Entity("WordApp.Models.AiBatchJobItem", b =>
+                {
+                    b.HasOne("WordApp.Models.AiBatchJob", "BatchJob")
+                        .WithMany("Items")
+                        .HasForeignKey("BatchJobId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("BatchJob");
+                });
+
+            modelBuilder.Entity("WordApp.Models.AiBatchJob", b =>
+                {
+                    b.Navigation("Items");
                 });
 #pragma warning restore 612, 618
         }

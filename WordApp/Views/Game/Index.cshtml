@@ -1,0 +1,797 @@
+@using WordApp.Models
+@{
+    ViewData["Title"] = "Kelime Arenası - Pratik Oyunu";
+    bool hasApiKey = ViewBag.HasApiKey == true;
+    string gameModel = ViewBag.GameModel as string ?? "deepseek-flash";
+    int learnedCount = ViewBag.LearnedCount is int lc ? lc : 0;
+    int dueCount = ViewBag.DueCount is int dc ? dc : 0;
+}
+
+<div class="game-container">
+    <!-- SETUP SCREEN -->
+    <div id="game-setup-screen">
+        <div class="game-hero mb-4 mt-3">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+                <div>
+                    <span class="game-ai-pill @(hasApiKey ? "active" : "offline") mb-2">
+                        <i class="bi bi-lightning-charge-fill"></i>
+                        @(hasApiKey ? $"AI Hakem Aktif · {gameModel}" : "AI Anahtarı Tanımlı Değil (Yerel Mod)")
+                    </span>
+                    <h1 class="ai-page-title mb-1">Kelime Arenası</h1>
+                    <p class="text-muted mb-0">
+                        Öğrendiğin <strong>@learnedCount</strong> kelimeyle aktif üretim, bağlam ve anlam pratiği yap.
+                    </p>
+                </div>
+                @if (!hasApiKey)
+                {
+                    <a asp-controller="Ai" asp-action="Index" class="btn btn-secondary-custom btn-sm-custom">
+                        <i class="bi bi-key-fill text-warning"></i> DeepSeek Key Ekle
+                    </a>
+                }
+            </div>
+        </div>
+
+        @if (learnedCount == 0)
+        {
+            <div class="details-card p-5 text-center">
+                <i class="bi bi-controller fs-1 text-muted"></i>
+                <h4 class="mt-3">Henüz Öğrenilmiş Kelimen Yok</h4>
+                <p class="text-muted">Oyun yalnızca <strong>öğrendiğin kelimeler</strong> üzerinden çalışır. Panelden birkaç kelimeyi "Öğrendim" olarak işaretleyip geri gel!</p>
+                <a asp-controller="Words" asp-action="Index" class="btn-indigo mt-2">Panele Git</a>
+            </div>
+        }
+        else
+        {
+            <!-- 1. Game Mode Selection -->
+            <div class="mb-4">
+                <h5 class="fw-600 mb-3"><i class="bi bi-stars text-primary me-2"></i>1. Oyun Modunu Seç</h5>
+                <div class="game-mode-grid">
+                    <label class="game-mode-card active" data-mode="sentence">
+                        <input type="radio" name="gameMode" value="sentence" checked hidden />
+                        <div class="game-mode-icon sentence"><i class="bi bi-pencil-square"></i></div>
+                        <div class="game-mode-title">Cümle Kurma Koçu</div>
+                        <div class="game-mode-desc">
+                            Verilen kelimeyle kendi İngilizce cümleni yaz; <strong>@gameModel</strong> gramer, preposition ve doğallığını puanlayıp anında koçluk yapsın.
+                        </div>
+                    </label>
+
+                    <label class="game-mode-card" data-mode="context">
+                        <input type="radio" name="gameMode" value="context" hidden />
+                        <div class="game-mode-icon context"><i class="bi bi-ui-checks-grid"></i></div>
+                        <div class="game-mode-title">Bağlam &amp; Boşluk Doldur</div>
+                        <div class="game-mode-desc">
+                            @gameModel tarafından üretilen doğal cümledeki boşluğa doğru kelimeyi seç. Hızlı, akıcı ve mobil için tek dokunuş!
+                        </div>
+                    </label>
+
+                    <label class="game-mode-card" data-mode="meaning">
+                        <input type="radio" name="gameMode" value="meaning" hidden />
+                        <div class="game-mode-icon meaning"><i class="bi bi-translate"></i></div>
+                        <div class="game-mode-title">Anlam &amp; Nüans Avcısı</div>
+                        <div class="game-mode-desc">
+                            İngilizce kelimenin Türkçe karşılığını kendi cümlelerinle yaz; AI eş anlamları akıllıca tanıyıp nüans ipucu versin.
+                        </div>
+                    </label>
+                </div>
+            </div>
+
+            <!-- 2. Word Pool Selection -->
+            <div class="details-card mb-4">
+                <div class="details-card-header">
+                    <i class="bi bi-collection-fill text-primary fs-5"></i>
+                    <h3 class="details-card-title">2. Kelime Havuzunu Belirle (Sadece Öğrenilenler)</h3>
+                </div>
+                <div class="details-card-body p-4">
+                    <div class="game-source-tabs mb-4">
+                        <button type="button" class="game-source-btn active" data-source="random">
+                            <i class="bi bi-shuffle"></i> Rastgele N Kelime
+                        </button>
+                        <button type="button" class="game-source-btn" data-source="filtered">
+                            <i class="bi bi-funnel-fill"></i> Filtreme Göre
+                        </button>
+                        <button type="button" class="game-source-btn" data-source="all">
+                            <i class="bi bi-check-all"></i> Tüm Öğrenilenler (@learnedCount)
+                        </button>
+                    </div>
+
+                    <!-- Filter Fields (shown when source === filtered) -->
+                    <div id="game-filter-fields" class="row g-3 mb-3" style="display:none;">
+                        <div class="col-md-4 col-sm-6">
+                            <label class="form-label small text-muted">Arama</label>
+                            <input type="text" id="gf-search" class="form-control filter-control" placeholder="Kelime içinde ara..." />
+                        </div>
+                        <div class="col-md-3 col-sm-6">
+                            <label class="form-label small text-muted">Kelime Türü</label>
+                            <select id="gf-type" class="form-select filter-control">
+                                <option value="">Tüm Türler</option>
+                                @foreach (var type in Enum.GetValues<WordType>())
+                                {
+                                    <option value="@type">@type.ToTurkishLabel()</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="col-md-2 col-sm-6">
+                            <label class="form-label small text-muted">Seviye</label>
+                            <select id="gf-level" class="form-select filter-control">
+                                <option value="">Tüm Seviyeler</option>
+                                @foreach (var level in Enum.GetValues<WordLevel>())
+                                {
+                                    <option value="@level">@level</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="col-md-3 col-sm-6 d-flex align-items-end">
+                            <div class="form-check form-switch pb-2">
+                                <input class="form-check-input" type="checkbox" id="gf-due-only">
+                                <label class="form-check-label small text-warning" for="gf-due-only">Sadece Tekrarı Gelenler (@dueCount)</label>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Count Picker -->
+                    <div class="row g-3 align-items-end">
+                        <div class="col-md-7" id="game-count-picker">
+                            <label class="form-label small text-muted">Oyun Kelime Sayısı</label>
+                            <div class="d-flex flex-wrap gap-2 align-items-center">
+                                <button type="button" class="btn btn-secondary-custom btn-sm-custom count-preset" data-val="5">5</button>
+                                <button type="button" class="btn btn-indigo btn-sm-custom count-preset active" data-val="10">10</button>
+                                <button type="button" class="btn btn-secondary-custom btn-sm-custom count-preset" data-val="15">15</button>
+                                <button type="button" class="btn btn-secondary-custom btn-sm-custom count-preset" data-val="25">25</button>
+                                <button type="button" class="btn btn-secondary-custom btn-sm-custom count-preset" data-val="">Tümü</button>
+                                <input type="number" id="gf-count" class="form-control filter-control" style="width: 110px; padding: 6px 10px;" min="1" max="500" value="10" placeholder="Özel" />
+                            </div>
+                        </div>
+                        <div class="col-md-5">
+                            <div class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox" id="gf-use-ai" @(hasApiKey ? "checked" : "") @(!hasApiKey ? "disabled" : "")>
+                                <label class="form-check-label small" for="gf-use-ai">
+                                    <strong>@gameModel</strong> AI karar mekanizması kullan
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Pool Preview & Start Button -->
+                    <div class="game-start-bar mt-4 pt-3 border-top border-secondary border-opacity-10 d-flex flex-wrap justify-content-between align-items-center gap-3">
+                        <div>
+                            <div class="small text-muted">Seçilen Havuz</div>
+                            <div class="fw-600" id="game-pool-summary">Hesaplanıyor...</div>
+                        </div>
+                        <button type="button" id="btn-start-game" class="btn-indigo px-4 py-2 d-flex align-items-center gap-2">
+                            <i class="bi bi-play-fill fs-5"></i> <span>Oyunu Başlat</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+
+    <!-- ACTIVE GAMEPLAY ARENA -->
+    <div id="game-play-screen" style="display:none;">
+        <!-- Top HUD -->
+        <div class="game-hud mb-3">
+            <div class="d-flex align-items-center gap-2">
+                <button type="button" id="btn-quit-game" class="btn btn-secondary-custom btn-sm-custom py-1 px-2" title="Çık">
+                    <i class="bi bi-x-lg"></i>
+                </button>
+                <span class="game-hud-pill" id="hud-progress">1 / 10</span>
+                <span class="game-hud-pill streak" id="hud-streak" title="Seri"><i class="bi bi-fire"></i> 0</span>
+            </div>
+            <div class="d-flex align-items-center gap-2">
+                <span class="game-hud-pill score" id="hud-score"><i class="bi bi-trophy-fill"></i> 0 puan</span>
+            </div>
+        </div>
+
+        <div class="tinder-progress-track mb-3">
+            <div class="tinder-progress-fill" id="game-progress-fill" style="width:0%;"></div>
+        </div>
+
+        <!-- Question Card -->
+        <div class="game-card">
+            <div class="d-flex justify-content-between align-items-start gap-2 mb-3">
+                <div>
+                    <span class="badge bg-primary bg-opacity-25 text-primary mb-2" id="play-mode-badge">Cümle Kurma</span>
+                    <h2 class="game-target-word mb-1" id="play-word-title">—</h2>
+                    <div class="badges-area" id="play-word-badges"></div>
+                </div>
+                <div class="audio-controls" id="play-audio-controls"></div>
+            </div>
+
+            <!-- Optional Hint Accordion -->
+            <div class="mb-3">
+                <button type="button" id="btn-toggle-hint" class="btn btn-secondary-custom btn-sm-custom py-1 px-2">
+                    <i class="bi bi-lightbulb text-warning"></i> İpucu / Notu Göster
+                </button>
+                <div id="play-hint-box" class="word-notes-md game-hint-box mt-2" style="display:none;"></div>
+            </div>
+
+            <!-- Open Input Area (Sentence & Meaning modes) -->
+            <div id="play-open-area">
+                <label for="play-answer-input" class="form-label fw-500 small text-muted" id="play-instruction">
+                    Bu kelimeyi kullanarak doğal bir İngilizce cümle yazın:
+                </label>
+                <textarea id="play-answer-input" class="form-control filter-control game-answer-input" rows="3" placeholder="Cevabınızı buraya yazın..."></textarea>
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3">
+                    <button type="button" id="btn-skip-word" class="btn btn-secondary-custom btn-sm-custom">
+                        <i class="bi bi-skip-forward"></i> Pas Geç
+                    </button>
+                    <button type="button" id="btn-submit-answer" class="btn-indigo px-4">
+                        <i class="bi bi-send-fill me-1"></i> Kontrol Et
+                    </button>
+                </div>
+            </div>
+
+            <!-- Context Multiple-Choice Area (Context mode) -->
+            <div id="play-context-area" style="display:none;">
+                <div id="play-context-loading" class="text-center py-4" style="display:none;">
+                    <div class="spinner-border text-primary"></div>
+                    <p class="small text-muted mt-2 mb-0">@gameModel bağlam sorusu hazırlıyor...</p>
+                </div>
+                <div id="play-context-content">
+                    <div class="game-context-sentence mb-2" id="play-context-sentence"></div>
+                    <div class="small text-muted mb-3" id="play-context-tr"></div>
+                    <div class="game-options-grid" id="play-context-options"></div>
+                </div>
+            </div>
+
+            <!-- AI / Feedback Result Box -->
+            <div id="play-feedback-box" class="game-feedback-box mt-4" style="display:none;">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                    <div class="d-flex align-items-center gap-2">
+                        <span id="fb-verdict-icon" class="fs-4"></span>
+                        <strong id="fb-verdict-title"></strong>
+                    </div>
+                    <div class="d-flex align-items-center gap-2">
+                        <span class="badge bg-primary bg-opacity-25 text-primary" id="fb-score-badge"></span>
+                        <span class="small text-muted" id="fb-engine-badge"></span>
+                    </div>
+                </div>
+                <p class="mb-2" id="fb-text"></p>
+                <div id="fb-corrected-wrap" class="game-corrected-box mb-2" style="display:none;">
+                    <div class="small text-muted mb-1" id="fb-corrected-label">Önerilen / Doğal İfade:</div>
+                    <div class="fw-600" id="fb-corrected-text"></div>
+                </div>
+                <div id="fb-tip-wrap" class="small text-info mb-3" style="display:none;">
+                    <i class="bi bi-stars me-1"></i><span id="fb-tip-text"></span>
+                </div>
+
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 pt-2 border-top border-secondary border-opacity-10">
+                    <button type="button" id="btn-apply-srs" class="btn btn-secondary-custom btn-sm-custom" style="display:none;">
+                        <i class="bi bi-calendar-check text-success"></i> <span id="btn-apply-srs-label">Tekrar Tarihini Güncelle</span>
+                    </button>
+                    <button type="button" id="btn-next-question" class="btn-indigo px-4 ms-auto">
+                        <span>Sonraki Kelime</span> <i class="bi bi-arrow-right ms-1"></i>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- SUMMARY SCREEN -->
+    <div id="game-summary-screen" style="display:none;">
+        <div class="details-card p-4 p-md-5 text-center mb-4">
+            <div class="game-trophy-icon mb-3"><i class="bi bi-trophy-fill"></i></div>
+            <h2 class="fw-bold mb-1">Oyun Tamamlandı!</h2>
+            <p class="text-muted mb-4" id="summary-pool-label"></p>
+
+            <div class="game-summary-stats mb-4">
+                <div class="summary-stat">
+                    <div class="summary-stat-val text-primary" id="sum-score">0</div>
+                    <div class="summary-stat-lbl">Toplam Puan</div>
+                </div>
+                <div class="summary-stat">
+                    <div class="summary-stat-val text-success" id="sum-accuracy">0%</div>
+                    <div class="summary-stat-lbl">Başarı Oranı</div>
+                </div>
+                <div class="summary-stat">
+                    <div class="summary-stat-val text-warning" id="sum-streak">0</div>
+                    <div class="summary-stat-lbl">En İyi Seri</div>
+                </div>
+                <div class="summary-stat">
+                    <div class="summary-stat-val" id="sum-correct">0/0</div>
+                    <div class="summary-stat-lbl">Doğru / Toplam</div>
+                </div>
+            </div>
+
+            <div class="d-flex flex-wrap justify-content-center gap-2 mb-4">
+                <button type="button" id="btn-replay-missed" class="btn btn-warning px-4" style="display:none;">
+                    <i class="bi bi-arrow-repeat"></i> Zorlandıklarımı Tekrar Oyna
+                </button>
+                <button type="button" id="btn-play-again" class="btn-indigo px-4">
+                    <i class="bi bi-play-fill"></i> Yeni Oyun Kur
+                </button>
+                <a asp-controller="Words" asp-action="Index" class="btn btn-secondary-custom px-4">Panele Dön</a>
+            </div>
+
+            <div class="text-start">
+                <h5 class="fw-600 mb-3">Kelime Bazlı Sonuçlar</h5>
+                <div id="summary-results-list" class="d-flex flex-column gap-2"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <script>
+        $(document).ready(function () {
+            let selectedMode = 'sentence';
+            let selectedSource = 'random';
+            let useAi = $('#gf-use-ai').is(':checked');
+
+            // Active game state
+            let sessionWords = [];
+            let currentIdx = 0;
+            let totalScore = 0;
+            let streak = 0;
+            let bestStreak = 0;
+            let results = [];
+            let contextCache = {}; // wordId -> question object
+            let activeSuggestedSrs = null;
+            let currentPoolDesc = '';
+
+            function escapeHtml(text) {
+                return String(text ?? '')
+                    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+            }
+
+            function renderFormBadges(forms) {
+                if (!Array.isArray(forms)) return '';
+                return forms.map(f => `
+                    <span class="form-badge-group">
+                        <span class="badge-custom badge-level ${escapeHtml((f.level || '').toLowerCase())}">${escapeHtml(f.level)}</span>
+                        <span class="badge-custom badge-type">${escapeHtml(f.typeLabel)}</span>
+                    </span>`).join('');
+            }
+
+            // ── Setup UI interactions ─────────────────────────────
+            $('.game-mode-card').click(function () {
+                $('.game-mode-card').removeClass('active');
+                $(this).addClass('active');
+                selectedMode = $(this).data('mode');
+                $(this).find('input[type=radio]').prop('checked', true);
+            });
+
+            $('.game-source-btn').click(function () {
+                $('.game-source-btn').removeClass('active');
+                $(this).addClass('active');
+                selectedSource = $(this).data('source');
+                $('#game-filter-fields').toggle(selectedSource === 'filtered');
+
+                if (selectedSource === 'all') {
+                    $('#gf-count').val('');
+                    $('.count-preset').removeClass('active btn-indigo').addClass('btn-secondary-custom');
+                    $('.count-preset[data-val=""]').addClass('active btn-indigo').removeClass('btn-secondary-custom');
+                } else if (selectedSource === 'random' && !$('#gf-count').val()) {
+                    $('#gf-count').val('10');
+                    $('.count-preset').removeClass('active btn-indigo').addClass('btn-secondary-custom');
+                    $('.count-preset[data-val="10"]').addClass('active btn-indigo').removeClass('btn-secondary-custom');
+                }
+                refreshPoolPreview();
+            });
+
+            $('.count-preset').click(function () {
+                $('.count-preset').removeClass('active btn-indigo').addClass('btn-secondary-custom');
+                $(this).addClass('active btn-indigo').removeClass('btn-secondary-custom');
+                $('#gf-count').val($(this).data('val'));
+                refreshPoolPreview();
+            });
+
+            let poolTimer;
+            function refreshPoolPreview() {
+                if (!$('#game-pool-summary').length) return;
+                const params = {
+                    source: selectedSource,
+                    search: $('#gf-search').val(),
+                    type: $('#gf-type').val(),
+                    level: $('#gf-level').val(),
+                    dueOnly: $('#gf-due-only').is(':checked'),
+                    count: $('#gf-count').val() || ''
+                };
+                $.getJSON('/Game/PreviewPool', params, function (res) {
+                    if (!res.success) return;
+                    $('#game-pool-summary').text(res.description);
+                    $('#btn-start-game').prop('disabled', res.selectedCount === 0);
+                });
+            }
+
+            $('#gf-search, #gf-count').on('input', function () {
+                clearTimeout(poolTimer);
+                poolTimer = setTimeout(refreshPoolPreview, 250);
+            });
+            $('#gf-type, #gf-level, #gf-due-only').on('change', refreshPoolPreview);
+            $('#gf-use-ai').on('change', function () { useAi = $(this).is(':checked'); });
+            refreshPoolPreview();
+
+            // ── Start Game ────────────────────────────────────────
+            $('#btn-start-game').click(function () {
+                const $btn = $(this).prop('disabled', true);
+                const orig = $btn.html();
+                $btn.html('<span class="spinner-border spinner-border-sm"></span> Hazırlanıyor...');
+
+                $.post('/Game/StartSession', {
+                    source: selectedSource,
+                    mode: selectedMode,
+                    search: $('#gf-search').val(),
+                    type: $('#gf-type').val(),
+                    level: $('#gf-level').val(),
+                    dueOnly: $('#gf-due-only').is(':checked'),
+                    count: $('#gf-count').val() || ''
+                }, function (res) {
+                    if (!res.success) {
+                        alert(res.message || 'Oyun başlatılamadı.');
+                        return;
+                    }
+                    beginSession(res.words, res.poolDescription);
+                }).fail(() => alert('Oyun başlatılırken hata oluştu.'))
+                  .always(() => $btn.prop('disabled', false).html(orig));
+            });
+
+            function beginSession(words, poolDesc) {
+                sessionWords = words;
+                currentPoolDesc = poolDesc;
+                currentIdx = 0;
+                totalScore = 0;
+                streak = 0;
+                bestStreak = 0;
+                results = [];
+                contextCache = {};
+
+                $('#game-setup-screen, #game-summary-screen').hide();
+                $('#game-play-screen').show();
+                loadCurrentQuestion();
+            }
+
+            function updateHud() {
+                $('#hud-progress').text(`${currentIdx + 1} / ${sessionWords.length}`);
+                $('#hud-streak').html(`<i class="bi bi-fire"></i> ${streak}`);
+                $('#hud-score').html(`<i class="bi bi-trophy-fill"></i> ${totalScore} puan`);
+                const pct = Math.round(((currentIdx) / Math.max(1, sessionWords.length)) * 100);
+                $('#game-progress-fill').css('width', pct + '%');
+            }
+
+            function loadCurrentQuestion() {
+                if (currentIdx >= sessionWords.length) {
+                    showSummary();
+                    return;
+                }
+
+                updateHud();
+                const w = sessionWords[currentIdx];
+                activeSuggestedSrs = null;
+
+                $('#play-feedback-box').hide();
+                $('#btn-apply-srs').hide().prop('disabled', false);
+                $('#play-hint-box').hide().html(w.notes && w.notes.trim() ? renderWordNotes(w.notes) : '<span class="text-muted small">Bu kelime için kayıtlı not yok.</span>');
+                $('#btn-toggle-hint').html('<i class="bi bi-lightbulb text-warning"></i> İpucu / Notu Göster');
+
+                let audioHtml = '';
+                if (w.ukMp3) audioHtml += `<button type="button" class="btn-audio" onclick="playWordAudio(this, '${escapeHtml(w.ukMp3)}')"><i class="bi bi-volume-up"></i> UK</button>`;
+                if (w.usMp3) audioHtml += `<button type="button" class="btn-audio" onclick="playWordAudio(this, '${escapeHtml(w.usMp3)}')"><i class="bi bi-volume-up"></i> US</button>`;
+                $('#play-audio-controls').html(audioHtml);
+
+                if (selectedMode === 'context') {
+                    $('#play-mode-badge').text('Bağlam & Boşluk Doldur');
+                    $('#play-word-title').text('____ ?');
+                    $('#play-word-badges').html(renderFormBadges(w.forms));
+                    $('#play-open-area').hide();
+                    $('#play-context-area').show();
+                    loadContextQuestionFor(w);
+                } else {
+                    $('#play-context-area').hide();
+                    $('#play-open-area').show();
+                    $('#play-word-title').text(w.word);
+                    $('#play-word-badges').html(renderFormBadges(w.forms));
+                    $('#play-answer-input').val('').prop('disabled', false).focus();
+                    $('#btn-submit-answer, #btn-skip-word').prop('disabled', false);
+
+                    if (selectedMode === 'sentence') {
+                        $('#play-mode-badge').text('Cümle Kurma Koçu');
+                        $('#play-instruction').text(`"${w.word}" kelimesini kullanarak doğal bir İngilizce cümle yazın:`);
+                        $('#play-answer-input').attr('placeholder', `Örn: ... ${w.word} ...`);
+                    } else {
+                        $('#play-mode-badge').text('Anlam & Nüans Avcısı');
+                        $('#play-instruction').text(`"${w.word}" kelimesinin Türkçe anlamını / kullanım mantığını yazın:`);
+                        $('#play-answer-input').attr('placeholder', 'Türkçe karşılığını veya açıklamasını yazın...');
+                    }
+                }
+            }
+
+            // ── Context Mode Batch Prefetch ───────────────────────
+            function loadContextQuestionFor(word) {
+                if (contextCache[word.id]) {
+                    renderContextQuestion(contextCache[word.id]);
+                    return;
+                }
+
+                $('#play-context-loading').show();
+                $('#play-context-content').hide();
+
+                // Prefetch current + next 4 words in one fast deepseek-flash call
+                const sliceIds = sessionWords.slice(currentIdx, currentIdx + 5).map(x => x.id);
+                $.ajax({
+                    url: '/Game/GenerateContextBatch',
+                    type: 'POST',
+                    traditional: true,
+                    data: { wordIds: sliceIds, useAi: useAi },
+                    success: function (res) {
+                        $('#play-context-loading').hide();
+                        if (res.success && Array.isArray(res.questions)) {
+                            res.questions.forEach(q => {
+                                q._engine = res.generatedBy;
+                                contextCache[q.wordId] = q;
+                            });
+                        }
+                        const q = contextCache[word.id];
+                        if (q) {
+                            renderContextQuestion(q);
+                        } else {
+                            alert('Bağlam sorusu oluşturulamadı, sonraki kelimeye geçiliyor.');
+                            currentIdx++;
+                            loadCurrentQuestion();
+                        }
+                    },
+                    error: function () {
+                        $('#play-context-loading').hide();
+                        alert('Soru yüklenemedi.');
+                    }
+                });
+            }
+
+            function renderContextQuestion(q) {
+                $('#play-context-content').show();
+                $('#play-context-sentence').html(escapeHtml(q.sentence).replace(/____/g, '<span class="game-blank">____</span>'));
+                $('#play-context-tr').text(q.sentenceTr || '');
+                const html = q.options.map(opt => `
+                    <button type="button" class="game-option-btn" data-opt="${escapeHtml(opt)}">
+                        ${escapeHtml(opt)}
+                    </button>`).join('');
+                $('#play-context-options').html(html);
+            }
+
+            $(document).on('click', '.game-option-btn', function () {
+                if ($(this).prop('disabled')) return;
+                const w = sessionWords[currentIdx];
+                const q = contextCache[w.id];
+                if (!q) return;
+
+                const chosen = $(this).data('opt');
+                const isCorrect = String(chosen).toLowerCase() === String(q.correctOption).toLowerCase();
+
+                $('.game-option-btn').prop('disabled', true).each(function () {
+                    const val = String($(this).data('opt')).toLowerCase();
+                    if (val === String(q.correctOption).toLowerCase()) $(this).addClass('is-correct');
+                    else if ($(this).data('opt') === chosen && !isCorrect) $(this).addClass('is-wrong');
+                });
+
+                $('#play-word-title').text(w.word);
+                const pts = isCorrect ? 100 : 0;
+                const suggestedSrs = isCorrect ? 8 : 2;
+                recordAndShowFeedback({
+                    word: w,
+                    userAnswer: chosen,
+                    isCorrect,
+                    score: pts,
+                    verdict: isCorrect ? 'excellent' : 'needs_work',
+                    feedbackTr: q.explanationTr || (isCorrect ? 'Harika! Doğru kelimeyi seçtin.' : `Doğru cevap "${q.correctOption}" olmalıydı.`),
+                    correctedOrModelAnswer: q.sentence.replace('____', q.correctOption),
+                    bonusTipTr: q.sentenceTr,
+                    suggestedSrsScore: suggestedSrs,
+                    evaluatedBy: q._engine || 'deepseek-flash'
+                });
+            });
+
+            // ── Open Answer Submission (Sentence / Meaning) ───────
+            $('#btn-submit-answer').click(submitOpenAnswer);
+            $('#play-answer-input').on('keydown', function (e) {
+                if (e.key === 'Enter' && (e.ctrlKey || !e.shiftKey)) {
+                    e.preventDefault();
+                    if (!$('#btn-submit-answer').prop('disabled')) submitOpenAnswer();
+                }
+            });
+
+            function submitOpenAnswer() {
+                const answer = $('#play-answer-input').val().trim();
+                if (!answer) {
+                    $('#play-answer-input').focus();
+                    return;
+                }
+                const w = sessionWords[currentIdx];
+                const $btn = $('#btn-submit-answer').prop('disabled', true);
+                $('#btn-skip-word, #play-answer-input').prop('disabled', true);
+                $btn.html('<span class="spinner-border spinner-border-sm me-1"></span> Değerlendiriliyor...');
+
+                $.post('/Game/EvaluateAnswer', {
+                    wordId: w.id,
+                    mode: selectedMode,
+                    userAnswer: answer,
+                    useAi: useAi
+                }, function (res) {
+                    if (!res.success) {
+                        alert(res.message || 'Değerlendirme yapılamadı.');
+                        $('#btn-submit-answer, #btn-skip-word, #play-answer-input').prop('disabled', false);
+                        return;
+                    }
+                    recordAndShowFeedback({
+                        word: w,
+                        userAnswer: answer,
+                        isCorrect: res.isCorrect,
+                        score: res.score,
+                        verdict: res.verdict,
+                        feedbackTr: res.feedbackTr,
+                        correctedOrModelAnswer: res.correctedOrModelAnswer,
+                        bonusTipTr: res.bonusTipTr,
+                        suggestedSrsScore: res.suggestedSrsScore,
+                        evaluatedBy: res.evaluatedBy
+                    });
+                }).fail(function () {
+                    alert('Sunucu bağlantısında hata oluştu.');
+                    $('#btn-submit-answer, #btn-skip-word, #play-answer-input').prop('disabled', false);
+                }).always(function () {
+                    $btn.html('<i class="bi bi-send-fill me-1"></i> Kontrol Et');
+                });
+            }
+
+            $('#btn-skip-word').click(function () {
+                const w = sessionWords[currentIdx];
+                $('#btn-submit-answer, #btn-skip-word, #play-answer-input').prop('disabled', true);
+                recordAndShowFeedback({
+                    word: w,
+                    userAnswer: '(Pas geçildi)',
+                    isCorrect: false,
+                    score: 0,
+                    verdict: 'needs_work',
+                    feedbackTr: 'Bu kelimeyi pas geçtin. İpucu butonuna tıklayarak notlarına hızlıca göz atabilirsin.',
+                    correctedOrModelAnswer: '',
+                    bonusTipTr: '',
+                    suggestedSrsScore: 1,
+                    evaluatedBy: 'pas'
+                });
+            });
+
+            function recordAndShowFeedback(fb) {
+                if (fb.isCorrect) {
+                    streak++;
+                    if (streak > bestStreak) bestStreak = streak;
+                    totalScore += fb.score + (streak > 1 ? Math.min(30, (streak - 1) * 5) : 0);
+                } else {
+                    streak = 0;
+                    totalScore += Math.round(fb.score * 0.25);
+                }
+
+                results.push({
+                    word: fb.word,
+                    userAnswer: fb.userAnswer,
+                    isCorrect: fb.isCorrect,
+                    score: fb.score,
+                    feedbackTr: fb.feedbackTr
+                });
+
+                updateHud();
+
+                const $box = $('#play-feedback-box');
+                $box.removeClass('verdict-excellent verdict-good verdict-needs_work')
+                    .addClass('verdict-' + (fb.verdict || (fb.isCorrect ? 'good' : 'needs_work')));
+
+                if (fb.verdict === 'excellent') {
+                    $('#fb-verdict-icon').html('<i class="bi bi-check-circle-fill text-success"></i>');
+                    $('#fb-verdict-title').text('Mükemmel!');
+                } else if (fb.verdict === 'good') {
+                    $('#fb-verdict-icon').html('<i class="bi bi-check-circle text-info"></i>');
+                    $('#fb-verdict-title').text('İyi İş!');
+                } else {
+                    $('#fb-verdict-icon').html('<i class="bi bi-exclamation-circle-fill text-warning"></i>');
+                    $('#fb-verdict-title').text('Biraz Daha Pratik');
+                }
+
+                $('#fb-score-badge').text(`${fb.score} / 100`);
+                $('#fb-engine-badge').text(fb.evaluatedBy ? `· ${fb.evaluatedBy}` : '');
+                $('#fb-text').text(fb.feedbackTr || '');
+
+                if (fb.correctedOrModelAnswer) {
+                    $('#fb-corrected-label').text(selectedMode === 'meaning' ? 'Temel Anlam:' : 'Doğal / Önerilen Cümle:');
+                    $('#fb-corrected-text').text(fb.correctedOrModelAnswer);
+                    $('#fb-corrected-wrap').show();
+                } else {
+                    $('#fb-corrected-wrap').hide();
+                }
+
+                if (fb.bonusTipTr) {
+                    $('#fb-tip-text').text(fb.bonusTipTr);
+                    $('#fb-tip-wrap').show();
+                } else {
+                    $('#fb-tip-wrap').hide();
+                }
+
+                if (fb.word.reviewEnabled && fb.suggestedSrsScore) {
+                    activeSuggestedSrs = { wordId: fb.word.id, score: fb.suggestedSrsScore };
+                    $('#btn-apply-srs-label').text(`Tekrarı Güncelle (Önerilen: ${fb.suggestedSrsScore}/10)`);
+                    $('#btn-apply-srs').show().prop('disabled', false);
+                } else {
+                    $('#btn-apply-srs').hide();
+                }
+
+                $('#btn-next-question span').text(currentIdx >= sessionWords.length - 1 ? 'Özeti Gör' : 'Sonraki Kelime');
+                $box.slideDown(200);
+            }
+
+            $('#btn-apply-srs').click(function () {
+                if (!activeSuggestedSrs) return;
+                const $btn = $(this).prop('disabled', true);
+                $.post('/Words/SubmitReview', { id: activeSuggestedSrs.wordId, score: activeSuggestedSrs.score }, function (res) {
+                    if (res.success) {
+                        $('#btn-apply-srs-label').text(`Güncellendi → ${res.nextReviewDate} (${res.intervalDays} gün)`);
+                    } else {
+                        alert(res.message || 'Güncellenemedi.');
+                        $btn.prop('disabled', false);
+                    }
+                }).fail(() => $btn.prop('disabled', false));
+            });
+
+            $('#btn-next-question').click(function () {
+                currentIdx++;
+                loadCurrentQuestion();
+            });
+
+            $('#btn-toggle-hint').click(function () {
+                const $box = $('#play-hint-box');
+                const visible = $box.is(':visible');
+                $box.slideToggle(180);
+                $(this).html(visible
+                    ? '<i class="bi bi-lightbulb text-warning"></i> İpucu / Notu Göster'
+                    : '<i class="bi bi-eye-slash"></i> İpucunu Gizle');
+            });
+
+            $('#btn-quit-game').click(function () {
+                if (results.length > 0 && !confirm('Oyundan çıkmak istiyor musunuz?')) return;
+                $('#game-play-screen').hide();
+                $('#game-setup-screen').show();
+            });
+
+            // ── Summary Screen ────────────────────────────────────
+            function showSummary() {
+                $('#game-play-screen').hide();
+                $('#game-summary-screen').show();
+
+                const correctCount = results.filter(r => r.isCorrect).length;
+                const accuracy = results.length ? Math.round((correctCount / results.length) * 100) : 0;
+
+                $('#summary-pool-label').text(currentPoolDesc);
+                $('#sum-score').text(totalScore);
+                $('#sum-accuracy').text(accuracy + '%');
+                $('#sum-streak').text(bestStreak);
+                $('#sum-correct').text(`${correctCount} / ${results.length}`);
+
+                const missed = results.filter(r => !r.isCorrect).map(r => r.word);
+                $('#btn-replay-missed').toggle(missed.length > 0).data('missed', missed);
+
+                const listHtml = results.map(r => `
+                    <div class="game-summary-row ${r.isCorrect ? 'ok' : 'miss'}">
+                        <div class="d-flex justify-content-between align-items-center gap-2">
+                            <div class="d-flex align-items-center gap-2">
+                                <i class="bi ${r.isCorrect ? 'bi-check-circle-fill text-success' : 'bi-x-circle-fill text-warning'}"></i>
+                                <a href="/Words/Details/${r.word.id}" target="_blank" class="fw-bold text-decoration-none text-reset">${escapeHtml(r.word.word)}</a>
+                            </div>
+                            <span class="badge ${r.isCorrect ? 'bg-success bg-opacity-25 text-success' : 'bg-warning bg-opacity-25 text-warning'}">${r.score}/100</span>
+                        </div>
+                        <div class="small text-muted mt-1">Cevabın: <em>${escapeHtml(r.userAnswer)}</em></div>
+                        <div class="small mt-1">${escapeHtml(r.feedbackTr)}</div>
+                    </div>`).join('');
+
+                $('#summary-results-list').html(listHtml);
+            }
+
+            $('#btn-replay-missed').click(function () {
+                const missed = $(this).data('missed') || [];
+                if (!missed.length) return;
+                beginSession(missed, `Zorlandığın ${missed.length} Kelime Tekrarı`);
+            });
+
+            $('#btn-play-again').click(function () {
+                $('#game-summary-screen').hide();
+                $('#game-setup-screen').show();
+                refreshPoolPreview();
+            });
+        });
+    </script>
+}

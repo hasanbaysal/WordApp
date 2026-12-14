@@ -13,6 +13,15 @@ builder.Services.AddControllersWithViews();
 
 builder.Services.AddSingleton<IJwtTokenService, JwtTokenService>();
 builder.Services.AddScoped<IStickyNoteService, StickyNoteService>();
+builder.Services.AddScoped<IAiSettingsService, AiSettingsService>();
+builder.Services.AddScoped<IDeepSeekService, DeepSeekService>();
+builder.Services.AddHttpClient("DeepSeek", client =>
+{
+    client.Timeout = TimeSpan.FromMinutes(3);
+});
+builder.Services.AddSingleton<AiBatchWorkerService>();
+builder.Services.AddSingleton<IAiBatchQueue>(sp => sp.GetRequiredService<AiBatchWorkerService>());
+builder.Services.AddHostedService(sp => sp.GetRequiredService<AiBatchWorkerService>());
 builder.Services.AddHostedService<NotificationService>();
 
 var useInMemoryDb = builder.Environment.IsDevelopment()
@@ -136,6 +145,10 @@ using (var scope = app.Services.CreateScope())
             DevDataSeeder.Seed(context);
             logger.LogInformation("Development sample words, stories, and grammar notes seeded.");
         }
+
+        // Ensure default AI word-note system prompt (from promt.md) is saved in SystemSettings
+        var aiSettingsService = services.GetRequiredService<IAiSettingsService>();
+        aiSettingsService.EnsureDefaultPromptSeededAsync().GetAwaiter().GetResult();
     }
     catch (Exception ex)
     {

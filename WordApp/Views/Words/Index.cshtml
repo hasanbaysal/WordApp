@@ -136,12 +136,96 @@
     </div>
 </div>
 
-<!-- Word Cards Container -->
-<div class="d-flex flex-wrap gap-2 align-items-center mb-3">
-    <button type="button" id="random-word" class="btn-indigo btn-sm-custom">Rastgele Kelime Getir</button>
-    <button type="button" id="show-list" class="btn btn-secondary-custom btn-sm-custom" style="display:none;">Listeye Dön</button>
-    <span id="random-scope" class="text-muted small" aria-live="polite"></span>
+<!-- Live Background AI Batch Banner (shown automatically when a batch is running) -->
+<div id="panel-live-batch-banner" class="ai-live-banner mb-3" style="display:none;">
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+        <div class="d-flex align-items-center gap-2 min-w-0">
+            <span class="spinner-border spinner-border-sm text-primary flex-shrink-0"></span>
+            <span class="fw-600 text-truncate" id="panel-batch-title">AI Batch çalışıyor...</span>
+        </div>
+        <div class="d-flex align-items-center gap-2">
+            <span class="small fw-600" id="panel-batch-counts">0/0</span>
+            <a asp-controller="Ai" asp-action="Index" class="btn btn-secondary-custom btn-sm-custom py-1 px-2">Detay</a>
+            <button type="button" id="btn-panel-cancel-batch" class="btn btn-danger btn-sm-custom py-1 px-2">Durdur</button>
+        </div>
+    </div>
+    <div class="progress" style="height: 6px; background: rgba(255,255,255,0.08);">
+        <div class="progress-bar progress-bar-striped progress-bar-animated bg-primary" id="panel-batch-progress" style="width: 0%;"></div>
+    </div>
 </div>
+
+<!-- Word Controls Toolbar -->
+<div class="panel-view-toolbar d-flex flex-wrap gap-2 align-items-center justify-content-between mb-3">
+    <div class="d-flex flex-wrap gap-2 align-items-center">
+        <!-- View Mode Segmented Switch -->
+        <div class="view-mode-switch" role="group" aria-label="Görünüm Modu">
+            <button type="button" id="btn-view-grid" class="view-mode-btn active">
+                <i class="bi bi-grid-3x3-gap-fill"></i> <span>Liste</span>
+            </button>
+            <button type="button" id="btn-view-tinder" class="view-mode-btn">
+                <i class="bi bi-layers-fill"></i> <span>Kart (Tinder)</span>
+            </button>
+        </div>
+
+        <button type="button" id="btn-due-tinder-quick" class="btn btn-secondary-custom btn-sm-custom text-warning" title="Tekrarı gelen kelimeleri Tinder kart görünümüyle hemen çalış">
+            <i class="bi bi-alarm-fill"></i> <span>Tekrarları Kartla Çalış</span>
+        </button>
+
+        <button type="button" id="random-word" class="btn-indigo btn-sm-custom">Rastgele Kelime Getir</button>
+        <button type="button" id="show-list" class="btn btn-secondary-custom btn-sm-custom" style="display:none;">Listeye Dön</button>
+        <span id="random-scope" class="text-muted small" aria-live="polite"></span>
+    </div>
+
+    <div class="d-flex flex-wrap gap-2 align-items-center">
+        <button type="button" id="btn-open-panel-batch" class="btn btn-secondary-custom btn-sm-custom ai-batch-trigger-btn" title="Aktif filtreye uyan kelimelerin notlarını DeepSeek AI ile arka planda doldur">
+            <i class="bi bi-cpu-fill text-primary"></i> <span>AI Batch Not Doldur</span>
+        </button>
+    </div>
+</div>
+
+<!-- Tinder Swipe Card Deck Section -->
+<div id="tinder-deck-section" class="tinder-deck-section mb-4" style="display:none;">
+    <div class="tinder-top-bar">
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+            <span class="tinder-counter-badge" id="tinder-counter">0 / 0</span>
+            <span class="tinder-due-badge" id="tinder-due-indicator" style="display:none;">
+                <i class="bi bi-alarm-fill"></i> Tekrar Modu
+            </span>
+        </div>
+        <div class="d-flex align-items-center gap-3 flex-wrap">
+            <div class="form-check form-switch mb-0">
+                <input class="form-check-input" type="checkbox" id="tinder-flashcard-toggle">
+                <label class="form-check-label small" for="tinder-flashcard-toggle">Notları Gizle</label>
+            </div>
+            <button type="button" id="btn-tinder-shuffle" class="btn btn-secondary-custom btn-sm-custom py-1 px-2" title="Kartları Karıştır">
+                <i class="bi bi-shuffle"></i>
+            </button>
+        </div>
+    </div>
+
+    <div class="tinder-progress-track">
+        <div class="tinder-progress-fill" id="tinder-progress-fill"></div>
+    </div>
+
+    <div class="tinder-stage-wrapper">
+        <div id="tinder-stage" class="tinder-stage"></div>
+        <div id="tinder-edge-toast" class="tinder-edge-toast" aria-live="polite"></div>
+    </div>
+
+    <div class="tinder-nav-bar">
+        <button type="button" id="btn-tinder-prev" class="tinder-nav-btn tinder-nav-prev">
+            <i class="bi bi-arrow-left"></i> <span>Önceki</span>
+        </button>
+        <div class="tinder-swipe-hint">
+            <i class="bi bi-hand-index-thumb"></i>
+            <span>Sola it: Sonraki · Sağa it: Önceki</span>
+        </div>
+        <button type="button" id="btn-tinder-next" class="tinder-nav-btn tinder-nav-next">
+            <span>Sonraki</span> <i class="bi bi-arrow-right"></i>
+        </button>
+    </div>
+</div>
+
 <div id="word-list-container">
     <div class="text-center py-5" id="list-loader">
         <div class="spinner-border text-primary" role="status">
@@ -223,7 +307,7 @@
 
                 <div class="mb-4">
                     <label class="form-label text-muted fs-0.9 fw-500">Notlar ve Örnekler</label>
-                    <div id="modal-word-notes" class="bg-black bg-opacity-20 border border-secondary border-opacity-10 rounded-3 p-3 max-height-200 overflow-auto"></div>
+                    <div id="modal-word-notes" class="word-notes-md bg-black bg-opacity-20 border border-secondary border-opacity-10 rounded-3 p-3 max-height-200 overflow-auto"></div>
                 </div>
 
                 <div class="border-top border-secondary border-opacity-10 pt-3">
@@ -262,6 +346,59 @@
     </div>
 </div>
 
+<!-- Panel AI Batch Fill Modal -->
+<div class="modal fade" id="panelBatchModal" tabindex="-1" aria-labelledby="panelBatchModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content modal-custom-content">
+            <div class="modal-header modal-custom-header">
+                <h5 class="modal-title modal-custom-title" id="panelBatchModalLabel">
+                    <i class="bi bi-cpu-fill text-primary me-2"></i>Seçili Filtre İçin AI Batch Not Doldur
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body p-4">
+                <div class="ai-preview-box mb-3">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <span class="small text-muted">Aktif Filtre</span>
+                        <span class="badge bg-primary bg-opacity-25 text-primary" id="pb-count-badge">Hesaplanıyor...</span>
+                    </div>
+                    <div class="small fw-600 mb-1" id="pb-filter-summary">—</div>
+                    <div class="small text-muted" id="pb-details"></div>
+                </div>
+
+                <div class="form-check form-switch mb-3">
+                    <input class="form-check-input" type="checkbox" id="pb-overwrite">
+                    <label class="form-check-label small" for="pb-overwrite">
+                        Mevcut notu olan kelimelerin de <strong>üzerine yaz</strong>
+                    </label>
+                </div>
+
+                <div class="mb-3">
+                    <label for="pb-limit" class="form-label small text-muted">Maksimum Kelime Sayısı (Boş bırakılırsa tümü)</label>
+                    <input type="number" id="pb-limit" class="form-control filter-control" min="1" max="5000" placeholder="Örn: 20 veya boş (tümü)" />
+                </div>
+
+                <div id="pb-api-warning" class="alert alert-warning border-0 bg-warning bg-opacity-10 text-warning small py-2 px-3 mb-3" style="display:none;">
+                    <i class="bi bi-exclamation-triangle-fill me-1"></i>
+                    DeepSeek API anahtarı tanımlı değil. <a asp-controller="Ai" asp-action="Index" class="text-warning fw-bold">AI Stüdyo</a> sayfasından ekleyin.
+                </div>
+                <div id="pb-feedback" class="small"></div>
+            </div>
+            <div class="modal-footer modal-custom-footer justify-content-between">
+                <a asp-controller="Ai" asp-action="Index" class="btn btn-secondary-custom btn-sm-custom">
+                    <i class="bi bi-sliders"></i> Prompt &amp; AI Stüdyo
+                </a>
+                <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-secondary-custom btn-sm-custom" data-bs-dismiss="modal">İptal</button>
+                    <button type="button" id="btn-confirm-panel-batch" class="btn-indigo btn-sm-custom px-3">
+                        <i class="bi bi-play-fill"></i> Arka Planda Başlat
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
 <!-- Infinite scroll sentinel -->
 <div id="scroll-sentinel" style="height:1px;"></div>
 
@@ -269,12 +406,13 @@
 
 @section Scripts {
     <script src="~/js/word-grammar.js" asp-append-version="true"></script>
+    <script src="~/js/tinder-cards.js" asp-append-version="true"></script>
     <script>
         $(document).ready(function() {
             let activeWordId = null;
             let pendingLearnWordId = null;
 
-            // ── Pagination state ────────────────────────────────────
+            // ── Pagination & View Mode state ────────────────────────
             let currentPage  = 1;
             const PAGE_SIZE  = 100;
             let isLoading    = false;
@@ -282,6 +420,75 @@
             let currentFilters = {};
             let randomMode = false;
             let listRequest = null;
+            let viewMode = localStorage.getItem('wordapp_view_mode') === 'tinder' ? 'tinder' : 'grid';
+            let loadedWords = [];
+            let lastTotalCount = 0;
+
+            WordTinderDeck.init({
+                renderFormBadges: renderFormBadges,
+                isDueOnly: () => $("#due-checkbox").is(":checked"),
+                onNeedMore: () => {
+                    if (hasMore && !isLoading && !randomMode) loadPage();
+                },
+                onStatsChanged: updateStats
+            });
+
+            function applyViewModeUI() {
+                const isTinder = viewMode === 'tinder' && !randomMode;
+                $('#btn-view-grid').toggleClass('active', !isTinder);
+                $('#btn-view-tinder').toggleClass('active', isTinder);
+
+                if (isTinder) {
+                    $('#words-grid').hide();
+                    $('#scroll-sentinel').hide();
+                    if (loadedWords.length > 0) {
+                        $('#no-words-placeholder').hide();
+                        $('#tinder-deck-section').show();
+                    } else if (!isLoading) {
+                        $('#tinder-deck-section').hide();
+                        $('#no-words-placeholder').show();
+                    }
+                } else {
+                    $('#tinder-deck-section').hide();
+                    $('#scroll-sentinel').show();
+                    if (loadedWords.length > 0) {
+                        $('#no-words-placeholder').hide();
+                        $('#words-grid').show();
+                    }
+                }
+            }
+
+            $('#btn-view-grid').click(function () {
+                viewMode = 'grid';
+                localStorage.setItem('wordapp_view_mode', 'grid');
+                applyViewModeUI();
+            });
+
+            $('#btn-view-tinder').click(function () {
+                viewMode = 'tinder';
+                localStorage.setItem('wordapp_view_mode', 'tinder');
+                if (randomMode) {
+                    randomMode = false;
+                    $('#show-list').hide();
+                    $('#random-word').text('Rastgele Kelime Getir');
+                    resetAndLoad();
+                    return;
+                }
+                WordTinderDeck.reset(loadedWords, lastTotalCount);
+                applyViewModeUI();
+            });
+
+            $('#btn-due-tinder-quick').click(function () {
+                viewMode = 'tinder';
+                localStorage.setItem('wordapp_view_mode', 'tinder');
+                randomMode = false;
+                $('#show-list').hide();
+                $('#random-word').text('Rastgele Kelime Getir');
+                $("#due-checkbox").prop("checked", true);
+                resetAndLoad();
+                const el = document.getElementById('tinder-deck-section');
+                if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            });
 
             // ── Debounce helper ─────────────────────────────────────
             function debounce(func, wait) {
@@ -309,10 +516,13 @@
                 isLoading = false;
                 currentPage    = 1;
                 hasMore        = true;
+                loadedWords    = [];
+                lastTotalCount = 0;
                 currentFilters = getFilters();
                 const filtered = Object.values(currentFilters).some(value => value !== '' && value !== false);
                 $("#random-scope").text(randomMode ? (filtered ? "Aktif filtreler içinden rastgele kelime" : "Tüm kelimeler içinden rastgele kelime") : "");
-                $("#words-grid").empty();
+                $("#words-grid").empty().hide();
+                $("#tinder-deck-section").hide();
                 $("#no-words-placeholder").hide();
                 $("#list-loader").show();
                 loadPage();
@@ -322,7 +532,7 @@
             function loadPage() {
                 if (isLoading || !hasMore) return;
                 isLoading = true;
-                $("#list-loader").show();
+                if (currentPage === 1) $("#list-loader").show();
 
                 const params = {
                     ...currentFilters,
@@ -336,26 +546,38 @@
                     $("#list-loader").hide();
 
                     hasMore = data.hasMore;
+                    lastTotalCount = data.totalCount || 0;
 
                     if (currentPage === 1 && (!data.items || data.items.length === 0)) {
                         $("#no-words-placeholder").show();
+                        $("#tinder-deck-section").hide();
+                        WordTinderDeck.reset([], 0);
                         updateStats();
                         return;
                     }
 
                     let html = "";
                     $.each(data.items, function(_, word) {
+                        loadedWords.push(word);
                         html += renderWordCard(word);
                     });
 
-                    $("#words-grid").append(html).show();
+                    $("#words-grid").append(html);
 
-                    if (currentPage === 1) updateStats();
+                    if (currentPage === 1) {
+                        WordTinderDeck.reset(loadedWords, lastTotalCount);
+                        updateStats();
+                    } else {
+                        WordTinderDeck.appendItems(data.items, lastTotalCount);
+                    }
 
+                    applyViewModeUI();
                     currentPage++;
 
                     // Re-observe sentinel in case it was above fold after appending
-                    observer.observe(document.getElementById("scroll-sentinel"));
+                    if (viewMode === 'grid') {
+                        observer.observe(document.getElementById("scroll-sentinel"));
+                    }
 
                 }).fail(function(xhr, status) {
                     if (status === 'abort') return;
@@ -484,8 +706,8 @@
                             </div>
                             <div class="audio-controls">${ukAudioBtn}${usAudioBtn}</div>
                         </div>
-                        <div class="word-body">
-                            ${w.notes || '<p class="text-muted small">Not eklenmemiş.</p>'}
+                        <div class="word-body word-notes-md">
+                            ${w.notes && String(w.notes).trim() ? renderWordNotes(w.notes) : '<p class="text-muted small">Not eklenmemiş.</p>'}
                         </div>
                         <div class="word-grammar-action">
                             <button type="button" class="btn-grammar-fetch open-grammar-modal"
@@ -726,6 +948,91 @@
                 else                        { speechSynthesis.pause();  $(this).find('i').attr('class','bi bi-play-fill').end().attr('title','Devam Et'); }
             });
             $('#btn-tts-stop').click(function() { speechSynthesis.cancel(); resetTTSUI(); });
+
+            // ── Panel AI Batch Fill Modal & Live Progress Banner ─────
+            let activeBannerJobId = null;
+            let bannerPollTimer = null;
+
+            function loadPanelBatchPreview() {
+                const params = {
+                    ...getFilters(),
+                    overwriteExisting: $('#pb-overwrite').is(':checked'),
+                    limit: $('#pb-limit').val() || ''
+                };
+                $('#pb-count-badge').text('Hesaplanıyor...');
+                $.getJSON('/Ai/PreviewBatch', params, function (res) {
+                    if (!res.success) return;
+                    $('#pb-filter-summary').text(res.filterSummary);
+                    $('#pb-count-badge').text(`${res.willProcessCount} kelime işlenecek`);
+                    $('#pb-details').text(`Filtreye uyan: ${res.matchedTotal} kelime (${res.emptyNotesCount} tanesinin notu boş) · Model: ${res.noteModel}`);
+                    $('#pb-api-warning').toggle(!res.hasApiKey);
+                    $('#btn-confirm-panel-batch').prop('disabled', !res.hasApiKey || res.willProcessCount === 0);
+                });
+            }
+
+            $('#btn-open-panel-batch').click(function () {
+                $('#pb-feedback').empty();
+                $('#pb-overwrite').prop('checked', false);
+                $('#pb-limit').val('');
+                loadPanelBatchPreview();
+                new bootstrap.Modal(document.getElementById('panelBatchModal')).show();
+            });
+
+            $('#pb-overwrite').on('change', loadPanelBatchPreview);
+            $('#pb-limit').on('input', debounce(loadPanelBatchPreview, 300));
+
+            $('#btn-confirm-panel-batch').click(function () {
+                const $btn = $(this).prop('disabled', true);
+                const params = {
+                    ...getFilters(),
+                    overwriteExisting: $('#pb-overwrite').is(':checked'),
+                    limit: $('#pb-limit').val() || ''
+                };
+                $('#pb-feedback').html('<span class="text-info">Batch işi başlatılıyor...</span>');
+                $.post('/Ai/StartBatch', params, function (res) {
+                    if (res.success) {
+                        const m = bootstrap.Modal.getInstance(document.getElementById('panelBatchModal'));
+                        if (m) m.hide();
+                        pollPanelActiveBatch();
+                    } else {
+                        $('#pb-feedback').html(`<span class="text-danger">${escapeHtml(res.message)}</span>`);
+                    }
+                }).fail(() => $('#pb-feedback').html('<span class="text-danger">İstek gönderilemedi.</span>'))
+                  .always(() => $btn.prop('disabled', false));
+            });
+
+            function pollPanelActiveBatch() {
+                $.getJSON('/Ai/GetBatchJobs', function (data) {
+                    const job = data.activeJob;
+                    if (job) {
+                        activeBannerJobId = job.id;
+                        $('#panel-batch-title').text(`AI Batch #${job.id} (${job.model}) · ${job.currentWord ? 'İşleniyor: ' + job.currentWord : 'Başlatılıyor...'}`);
+                        $('#panel-batch-counts').text(`${job.processedCount}/${job.totalCount} (%${job.progressPercent})`);
+                        $('#panel-batch-progress').css('width', job.progressPercent + '%');
+                        $('#panel-live-batch-banner').slideDown(200);
+                        clearTimeout(bannerPollTimer);
+                        bannerPollTimer = setTimeout(pollPanelActiveBatch, 3000);
+                    } else {
+                        if (activeBannerJobId !== null) {
+                            activeBannerJobId = null;
+                            $('#panel-live-batch-banner').slideUp(200);
+                            resetAndLoad(); // Refresh newly populated notes!
+                        }
+                        clearTimeout(bannerPollTimer);
+                        bannerPollTimer = setTimeout(pollPanelActiveBatch, 15000);
+                    }
+                });
+            }
+
+            $('#btn-panel-cancel-batch').click(function () {
+                if (!activeBannerJobId) return;
+                $(this).prop('disabled', true);
+                $.post('/Ai/CancelBatch', { jobId: activeBannerJobId }, function () {
+                    pollPanelActiveBatch();
+                }).always(() => $('#btn-panel-cancel-batch').prop('disabled', false));
+            });
+
+            pollPanelActiveBatch();
 
             function resetTTSUI() {
                 $('#btn-tts-speak').removeClass('tts-speaking').find('span').text('Oku');

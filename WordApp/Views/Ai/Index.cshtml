@@ -1,0 +1,615 @@
+@using WordApp.Models
+@using WordApp.Services
+@{
+    ViewData["Title"] = "AI Stüdyo & Batch İşlemler";
+    var ai = ViewBag.AiSettings as AiRuntimeSettings ?? new AiRuntimeSettings();
+}
+
+<div class="ai-studio-container">
+    <!-- Header -->
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4 mt-3">
+        <div>
+            <h1 class="ai-page-title mb-1">
+                <i class="bi bi-cpu-fill text-primary me-2"></i>AI Stüdyo &amp; Batch Not Üretimi
+            </h1>
+            <p class="text-muted mb-0">
+                DeepSeek API yapılandırması, kayıtlı sistem promptu ve filtreye göre arka planda toplu kelime notu oluşturma.
+            </p>
+        </div>
+        <div class="d-flex gap-2">
+            <a asp-controller="Words" asp-action="Index" class="btn btn-secondary-custom btn-sm-custom">
+                <i class="bi bi-arrow-left"></i> Panele Dön
+            </a>
+        </div>
+    </div>
+
+    <!-- Quick Stats -->
+    <div class="ai-mini-stats mb-4">
+        <div class="ai-stat-pill">
+            <i class="bi bi-key-fill @(ai.HasApiKey ? "text-success" : "text-warning")"></i>
+            <span>API Durumu: <strong id="ai-key-status-badge">@(ai.HasApiKey ? $"Aktif ({ai.MaskedApiKey})" : "Tanımlı Değil")</strong></span>
+        </div>
+        <div class="ai-stat-pill">
+            <i class="bi bi-stars text-primary"></i>
+            <span>Not Modeli: <strong id="ai-note-model-badge">@ai.NoteModel</strong></span>
+        </div>
+        <div class="ai-stat-pill">
+            <i class="bi bi-lightning-charge-fill text-warning"></i>
+            <span>Oyun Modeli: <strong id="ai-game-model-badge">@ai.GameModel</strong></span>
+        </div>
+        <div class="ai-stat-pill">
+            <i class="bi bi-file-earmark-text text-info"></i>
+            <span>Notu Boş Kelime: <strong>@ViewBag.EmptyNotesWords</strong> / @ViewBag.TotalWords</span>
+        </div>
+    </div>
+
+    <!-- Tabs -->
+    <ul class="nav nav-pills ai-studio-tabs mb-4" id="aiStudioTabs" role="tablist">
+        <li class="nav-item" role="presentation">
+            <button class="nav-link active" id="tab-batch" data-bs-toggle="pill" data-bs-target="#pane-batch" type="button" role="tab">
+                <i class="bi bi-layers-fill me-1"></i> Batch Not Doldur
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" id="tab-prompt" data-bs-toggle="pill" data-bs-target="#pane-prompt" type="button" role="tab">
+                <i class="bi bi-file-text-fill me-1"></i> Sistem Promptu
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" id="tab-config" data-bs-toggle="pill" data-bs-target="#pane-config" type="button" role="tab">
+                <i class="bi bi-gear-fill me-1"></i> DeepSeek API Ayarları
+            </button>
+        </li>
+    </ul>
+
+    <div class="tab-content">
+        <!-- TAB 1: BATCH GENERATOR & LIVE MONITOR -->
+        <div class="tab-pane fade show active" id="pane-batch" role="tabpanel">
+            <div class="row g-4">
+                <!-- Filter & Launch Card -->
+                <div class="col-lg-5">
+                    <div class="details-card h-100">
+                        <div class="details-card-header">
+                            <i class="bi bi-funnel-fill text-primary fs-5"></i>
+                            <h3 class="details-card-title">Yeni Arka Plan Batch Başlat</h3>
+                        </div>
+                        <div class="details-card-body p-4">
+                            @if (!ai.HasApiKey)
+                            {
+                                <div class="alert alert-warning border-0 rounded-3 bg-warning bg-opacity-10 text-warning p-3 mb-3 small">
+                                    <i class="bi bi-exclamation-triangle-fill me-1"></i>
+                                    Batch başlatmak için önce <strong>DeepSeek API Ayarları</strong> sekmesinden API anahtarınızı kaydedin.
+                                </div>
+                            }
+
+                            <div class="mb-3">
+                                <label class="form-label text-muted small fw-500">Kelime Arama (Opsiyonel)</label>
+                                <input type="text" id="batch-search" class="form-control filter-control" placeholder="Örn: pre..." />
+                            </div>
+
+                            <div class="row g-2 mb-3">
+                                <div class="col-6">
+                                    <label class="form-label text-muted small fw-500">Kelime Türü</label>
+                                    <select id="batch-type" class="form-select filter-control">
+                                        <option value="">Tüm Türler</option>
+                                        @foreach (var type in Enum.GetValues<WordType>())
+                                        {
+                                            <option value="@type">@type.ToTurkishLabel()</option>
+                                        }
+                                    </select>
+                                </div>
+                                <div class="col-6">
+                                    <label class="form-label text-muted small fw-500">Seviye</label>
+                                    <select id="batch-level" class="form-select filter-control">
+                                        <option value="">Tüm Seviyeler</option>
+                                        @foreach (var level in Enum.GetValues<WordLevel>())
+                                        {
+                                            <option value="@level">@level</option>
+                                        }
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div class="row g-2 mb-3">
+                                <div class="col-6">
+                                    <label class="form-label text-muted small fw-500">Öğrenme Durumu</label>
+                                    <select id="batch-status" class="form-select filter-control">
+                                        <option value="">Tümü</option>
+                                        <option value="true">Öğrenildi</option>
+                                        <option value="false">Öğrenilmedi</option>
+                                    </select>
+                                </div>
+                                <div class="col-6">
+                                    <label class="form-label text-muted small fw-500">Maksimum Adet</label>
+                                    <input type="number" id="batch-limit" class="form-control filter-control" min="1" max="5000" placeholder="Tümü" />
+                                </div>
+                            </div>
+
+                            <div class="d-flex flex-column gap-2 mb-3">
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" id="batch-due-only">
+                                    <label class="form-check-label small" for="batch-due-only">Sadece tekrarı gelen kelimeler</label>
+                                </div>
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" id="batch-overwrite">
+                                    <label class="form-check-label small" for="batch-overwrite">
+                                        Mevcut notu olanların da <strong>üzerine yaz</strong>
+                                    </label>
+                                </div>
+                            </div>
+
+                            <!-- Preview Box -->
+                            <div class="ai-preview-box mb-3" id="batch-preview-box">
+                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                    <span class="small text-muted">Filtre Özeti</span>
+                                    <span class="badge bg-primary bg-opacity-25 text-primary" id="preview-count-badge">Hesaplanıyor...</span>
+                                </div>
+                                <div class="small fw-500 mb-2" id="preview-summary-text">—</div>
+                                <div class="small text-muted" id="preview-samples"></div>
+                            </div>
+
+                            <button type="button" id="btn-start-batch" class="btn-indigo w-100 py-2 d-flex align-items-center justify-content-center gap-2">
+                                <i class="bi bi-play-circle-fill"></i>
+                                <span>Arka Planda Batch Başlat</span>
+                            </button>
+                            <div id="batch-start-msg" class="mt-2 small"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Live Monitor & History -->
+                <div class="col-lg-7">
+                    <div class="details-card mb-4">
+                        <div class="details-card-header justify-content-between">
+                            <div class="d-flex align-items-center gap-2">
+                                <i class="bi bi-activity text-success fs-5"></i>
+                                <h3 class="details-card-title">Canlı Batch Takibi</h3>
+                            </div>
+                            <span class="small text-muted" id="batch-poll-indicator">Otomatik güncelleniyor</span>
+                        </div>
+                        <div class="details-card-body p-4" id="batch-monitor-body">
+                            <div class="text-center text-muted py-4">
+                                <div class="spinner-border spinner-border-sm text-primary me-2"></div> Batch kayıtları yükleniyor...
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="details-card">
+                        <div class="details-card-header">
+                            <i class="bi bi-clock-history text-info fs-5"></i>
+                            <h3 class="details-card-title">Batch Geçmişi</h3>
+                        </div>
+                        <div class="details-card-body p-3" id="batch-history-list">
+                            <p class="text-muted small text-center my-3">Henüz batch işlemi başlatılmadı.</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 2: SYSTEM PROMPT MANAGER -->
+        <div class="tab-pane fade" id="pane-prompt" role="tabpanel">
+            <div class="details-card">
+                <div class="details-card-header justify-content-between flex-wrap gap-2">
+                    <div class="d-flex align-items-center gap-2">
+                        <i class="bi bi-file-earmark-code-fill text-primary fs-5"></i>
+                        <div>
+                            <h3 class="details-card-title">Kelime Analizi Sistem Promptu</h3>
+                            <small class="text-muted" id="prompt-meta-info">
+                                Uzunluk: @ai.SystemPrompt.Length karakter
+                                @if (!string.IsNullOrEmpty(ai.PromptUpdatedAt) && DateTime.TryParse(ai.PromptUpdatedAt, out var dt))
+                                {
+                                    @: · Son güncelleme: @dt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")
+                                }
+                            </small>
+                        </div>
+                    </div>
+                    <div class="d-flex flex-wrap gap-2">
+                        <label class="btn btn-secondary-custom btn-sm-custom mb-0" style="cursor:pointer;">
+                            <i class="bi bi-upload"></i> Dosya Yükle (.md / .txt)
+                            <input type="file" id="prompt-file-input" accept=".md,.txt,text/markdown,text/plain" style="display:none;" />
+                        </label>
+                        <button type="button" id="btn-reset-prompt" class="btn btn-secondary-custom btn-sm-custom text-warning">
+                            <i class="bi bi-arrow-counterclockwise"></i> Varsayılanı Yükle
+                        </button>
+                    </div>
+                </div>
+                <div class="details-card-body p-4">
+                    <p class="text-muted small mb-3">
+                        Bu prompt veritabanında (<code>system_settings</code>) güvenle saklanır. Batch işlemlerinde ve tekli kelime notu üretiminde her kelime için <code>### kelime</code> girdisiyle sistem promptu olarak DeepSeek'e gönderilir.
+                    </p>
+                    <textarea id="system-prompt-textarea" class="form-control filter-control ai-prompt-editor" rows="18">@ai.SystemPrompt</textarea>
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mt-3">
+                        <div id="prompt-save-feedback" class="small"></div>
+                        <button type="button" id="btn-save-prompt" class="btn-indigo px-4">
+                            <i class="bi bi-check-lg"></i> Promptu Kaydet ve Güncelle
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 3: DEEPSEEK API SETTINGS -->
+        <div class="tab-pane fade" id="pane-config" role="tabpanel">
+            <div class="details-card">
+                <div class="details-card-header">
+                    <i class="bi bi-shield-lock-fill text-primary fs-5"></i>
+                    <h3 class="details-card-title">DeepSeek API Anahtarı ve Modeller</h3>
+                </div>
+                <div class="details-card-body p-4">
+                    <div class="row g-4">
+                        <div class="col-md-6">
+                            <label for="ds-api-key" class="form-label fw-500">DeepSeek API Key</label>
+                            <div class="input-group">
+                                <input type="password" id="ds-api-key" class="form-control filter-control" placeholder="@(ai.HasApiKey ? $"Kayıtlı: {ai.MaskedApiKey} (değiştirmek için yeni key girin)" : "sk-...")" autocomplete="off" />
+                                <button type="button" class="btn btn-secondary-custom" id="btn-toggle-key-vis" title="Göster/Gizle">
+                                    <i class="bi bi-eye"></i>
+                                </button>
+                            </div>
+                            <small class="text-muted d-block mt-1">
+                                Anahtarınız sunucu veritabanında saklanır veya Docker <code>DEEPSEEK_API_KEY</code> ortam değişkeninden okunur.
+                            </small>
+                            @if (ai.ApiKeySource == "db")
+                            {
+                                <div class="form-check mt-2">
+                                    <input class="form-check-input" type="checkbox" id="ds-clear-key" />
+                                    <label class="form-check-label small text-danger" for="ds-clear-key">Veritabanındaki kayıtlı API anahtarını sil</label>
+                                </div>
+                            }
+                        </div>
+
+                        <div class="col-md-3">
+                            <label for="ds-note-model" class="form-label fw-500">Not Üretimi Modeli</label>
+                            <input type="text" id="ds-note-model" class="form-control filter-control" value="@ai.NoteModel" list="ds-note-model-list" />
+                            <datalist id="ds-note-model-list">
+                                <option value="deepseek-v4-pro"></option>
+                                <option value="deepseek-flash"></option>
+                                <option value="deepseek-reasoner"></option>
+                                <option value="deepseek-chat"></option>
+                            </datalist>
+                            <small class="text-muted d-block mt-1">Varsayılan: <code>deepseek-v4-pro</code></small>
+                        </div>
+
+                        <div class="col-md-3">
+                            <label for="ds-game-model" class="form-label fw-500">Oyun Değerlendirme Modeli</label>
+                            <input type="text" id="ds-game-model" class="form-control filter-control" value="@ai.GameModel" list="ds-game-model-list" />
+                            <datalist id="ds-game-model-list">
+                                <option value="deepseek-flash"></option>
+                                <option value="deepseek-chat"></option>
+                                <option value="deepseek-v4-pro"></option>
+                            </datalist>
+                            <small class="text-muted d-block mt-1">Düşük maliyetli varsayılan: <code>deepseek-flash</code></small>
+                        </div>
+                    </div>
+
+                    <div class="d-flex flex-wrap gap-2 mt-4">
+                        <button type="button" id="btn-save-api-config" class="btn-indigo px-4">
+                            <i class="bi bi-check-lg"></i> Ayarları Kaydet
+                        </button>
+                        <button type="button" id="btn-test-api-pro" class="btn btn-secondary-custom">
+                            <i class="bi bi-plug-fill"></i> Not Modelini Test Et
+                        </button>
+                        <button type="button" id="btn-test-api-flash" class="btn btn-secondary-custom">
+                            <i class="bi bi-lightning-charge"></i> Oyun Modelini Test Et
+                        </button>
+                    </div>
+                    <div id="api-config-feedback" class="mt-3 small"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <script>
+        $(document).ready(function () {
+            let selectedJobId = null;
+            let pollTimer = null;
+
+            function escapeHtml(t) {
+                return String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+            }
+
+            function formatStatusBadge(status) {
+                const map = {
+                    Pending: ['bg-secondary bg-opacity-25 text-secondary', 'Sırada'],
+                    Running: ['bg-primary bg-opacity-25 text-primary', 'Çalışıyor'],
+                    Completed: ['bg-success bg-opacity-25 text-success', 'Tamamlandı'],
+                    CompletedWithErrors: ['bg-warning bg-opacity-25 text-warning', 'Kısmi Hata'],
+                    Cancelled: ['bg-secondary bg-opacity-25 text-muted', 'İptal Edildi'],
+                    Failed: ['bg-danger bg-opacity-25 text-danger', 'Başarısız']
+                };
+                const [cls, label] = map[status] || ['bg-secondary', status];
+                return `<span class="badge ${cls}">${label}</span>`;
+            }
+
+            function formatItemIcon(status) {
+                switch (status) {
+                    case 'Completed': return '<i class="bi bi-check-circle-fill text-success"></i>';
+                    case 'Processing': return '<span class="spinner-border spinner-border-sm text-primary"></span>';
+                    case 'Failed': return '<i class="bi bi-x-circle-fill text-danger"></i>';
+                    case 'Skipped': return '<i class="bi bi-dash-circle text-muted"></i>';
+                    default: return '<i class="bi bi-clock text-muted"></i>';
+                }
+            }
+
+            // ── Batch Preview ─────────────────────────────────────
+            function getBatchFilterParams() {
+                return {
+                    search: $('#batch-search').val(),
+                    type: $('#batch-type').val(),
+                    level: $('#batch-level').val(),
+                    isLearned: $('#batch-status').val(),
+                    dueOnly: $('#batch-due-only').is(':checked'),
+                    overwriteExisting: $('#batch-overwrite').is(':checked'),
+                    limit: $('#batch-limit').val() || ''
+                };
+            }
+
+            let previewTimeout;
+            function loadBatchPreview() {
+                $.getJSON('/Ai/PreviewBatch', getBatchFilterParams(), function (res) {
+                    if (!res.success) return;
+                    $('#preview-summary-text').text(res.filterSummary);
+                    $('#preview-count-badge').text(`${res.willProcessCount} kelime işlenecek`);
+                    let info = `Filtreye uyan: ${res.matchedTotal} kelime (${res.emptyNotesCount} tanesinin notu boş). Model: ${res.noteModel}`;
+                    if (res.sampleWords && res.sampleWords.length) {
+                        info += `<div class="mt-1 text-truncate">Örnek: <strong>${res.sampleWords.map(escapeHtml).join(', ')}</strong>${res.willProcessCount > res.sampleWords.length ? '...' : ''}</div>`;
+                    }
+                    $('#preview-samples').html(info);
+                    $('#btn-start-batch').prop('disabled', res.willProcessCount === 0);
+                });
+            }
+
+            $('#batch-search, #batch-limit').on('input', function () {
+                clearTimeout(previewTimeout);
+                previewTimeout = setTimeout(loadBatchPreview, 300);
+            });
+            $('#batch-type, #batch-level, #batch-status, #batch-due-only, #batch-overwrite').on('change', loadBatchPreview);
+            loadBatchPreview();
+
+            // ── Start Batch ───────────────────────────────────────
+            $('#btn-start-batch').click(function () {
+                const $btn = $(this).prop('disabled', true);
+                $('#batch-start-msg').html('<span class="text-info">Batch işi oluşturuluyor...</span>');
+
+                $.post('/Ai/StartBatch', getBatchFilterParams(), function (res) {
+                    if (res.success) {
+                        selectedJobId = res.jobId;
+                        $('#batch-start-msg').html(`<span class="text-success"><i class="bi bi-check-circle me-1"></i>${escapeHtml(res.message)}</span>`);
+                        pollBatchJobs();
+                        loadBatchPreview();
+                    } else {
+                        $('#batch-start-msg').html(`<span class="text-danger"><i class="bi bi-exclamation-circle me-1"></i>${escapeHtml(res.message)}</span>`);
+                    }
+                }).fail(function () {
+                    $('#batch-start-msg').html('<span class="text-danger">İstek gönderilemedi.</span>');
+                }).always(function () {
+                    $btn.prop('disabled', false);
+                });
+            });
+
+            // ── Poll Batch Jobs ───────────────────────────────────
+            function pollBatchJobs() {
+                const query = selectedJobId ? { activeJobId: selectedJobId } : {};
+                $.getJSON('/Ai/GetBatchJobs', query, function (data) {
+                    const jobs = data.jobs || [];
+                    const inspectedId = data.inspectedJobId;
+                    const inspectedJob = jobs.find(j => j.id === inspectedId) || data.activeJob || jobs[0];
+
+                    renderMonitor(inspectedJob, data.inspectedItems || []);
+                    renderHistory(jobs, inspectedJob ? inspectedJob.id : null);
+
+                    const hasActive = !!data.activeJob;
+                    $('#batch-poll-indicator').text(hasActive ? 'Canlı akış (2.5sn)' : 'Beklemede');
+                    clearTimeout(pollTimer);
+                    pollTimer = setTimeout(pollBatchJobs, hasActive ? 2500 : 10000);
+                });
+            }
+
+            function renderMonitor(job, items) {
+                if (!job) {
+                    $('#batch-monitor-body').html(`
+                        <div class="text-center py-4 text-muted">
+                            <i class="bi bi-layers fs-1 opacity-50"></i>
+                            <p class="mt-2 mb-0">Aktif veya geçmiş bir batch işlemi yok. Soldaki filtreden ilk batch'i başlatabilirsiniz.</p>
+                        </div>`);
+                    return;
+                }
+
+                const isRunning = job.status === 'Running' || job.status === 'Pending';
+                const canRetry = !isRunning && (job.failedCount > 0 || (job.status === 'Cancelled' && job.processedCount < job.totalCount));
+
+                let actionsHtml = '';
+                if (isRunning) {
+                    actionsHtml += `<button type="button" class="btn btn-danger btn-sm-custom py-1 px-3 cancel-job-btn" data-id="${job.id}"><i class="bi bi-stop-circle"></i> Durdur</button>`;
+                }
+                if (canRetry) {
+                    actionsHtml += `<button type="button" class="btn btn-warning btn-sm-custom py-1 px-3 retry-job-btn" data-id="${job.id}"><i class="bi bi-arrow-repeat"></i> Kalanları / Hatalıları Tekrar Dene</button>`;
+                }
+
+                let itemsHtml = '';
+                if (items.length > 0) {
+                    itemsHtml = `<div class="ai-batch-items-list mt-3">` + items.map(i => `
+                        <div class="ai-batch-item-row">
+                            <div class="d-flex align-items-center gap-2 min-w-0">
+                                ${formatItemIcon(i.status)}
+                                <a href="/Words/Details/${i.wordId}" target="_blank" class="fw-500 text-decoration-none text-reset text-truncate">${escapeHtml(i.wordText)}</a>
+                            </div>
+                            <div class="small text-muted text-truncate ms-2" title="${escapeHtml(i.errorMessage || '')}">
+                                ${i.errorMessage ? `<span class="text-danger">${escapeHtml(i.errorMessage)}</span>` : escapeHtml(i.status)}
+                            </div>
+                        </div>`).join('') + `</div>`;
+                }
+
+                $('#batch-monitor-body').html(`
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                        <div class="d-flex align-items-center gap-2">
+                            <span class="fw-bold">İş #${job.id}</span>
+                            ${formatStatusBadge(job.status)}
+                            <span class="badge bg-secondary bg-opacity-25 text-reset">${escapeHtml(job.model)}</span>
+                        </div>
+                        <div class="d-flex gap-2">${actionsHtml}</div>
+                    </div>
+                    <div class="small text-muted mb-3">${escapeHtml(job.filterSummary)}</div>
+
+                    <div class="progress ai-progress-bar mb-2" style="height: 12px;">
+                        <div class="progress-bar ${isRunning ? 'progress-bar-striped progress-bar-animated bg-primary' : (job.failedCount > 0 ? 'bg-warning' : 'bg-success')}"
+                             role="progressbar" style="width: ${job.progressPercent}%"></div>
+                    </div>
+
+                    <div class="d-flex flex-wrap justify-content-between align-items-center small mb-2 gap-2">
+                        <span><strong>${job.processedCount}</strong> / ${job.totalCount} (%${job.progressPercent})</span>
+                        <span class="d-flex gap-3">
+                            <span class="text-success"><i class="bi bi-check2"></i> ${job.succeededCount} başarılı</span>
+                            ${job.failedCount > 0 ? `<span class="text-danger"><i class="bi bi-x"></i> ${job.failedCount} hata</span>` : ''}
+                            ${job.skippedCount > 0 ? `<span class="text-muted"><i class="bi bi-skip-forward"></i> ${job.skippedCount} atlandı</span>` : ''}
+                        </span>
+                    </div>
+
+                    ${job.currentWord ? `<div class="small text-primary mb-2"><span class="spinner-border spinner-border-sm me-1"></span> Şu an işleniyor: <strong>${escapeHtml(job.currentWord)}</strong></div>` : ''}
+                    ${job.errorMessage ? `<div class="alert alert-danger border-0 bg-danger bg-opacity-10 text-danger small py-2 px-3 mb-2">${escapeHtml(job.errorMessage)}</div>` : ''}
+                    ${itemsHtml}
+                `);
+            }
+
+            function renderHistory(jobs, currentId) {
+                if (!jobs.length) {
+                    $('#batch-history-list').html('<p class="text-muted small text-center my-3">Henüz batch işlemi başlatılmadı.</p>');
+                    return;
+                }
+                const html = jobs.map(j => {
+                    const dt = new Date(j.createdAt).toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+                    return `
+                        <div class="ai-history-row ${j.id === currentId ? 'active' : ''}" data-job-id="${j.id}">
+                            <div class="d-flex justify-content-between align-items-center gap-2">
+                                <div class="d-flex align-items-center gap-2">
+                                    <strong>#${j.id}</strong>
+                                    ${formatStatusBadge(j.status)}
+                                    <span class="small text-muted">${dt}</span>
+                                </div>
+                                <span class="small fw-600">${j.succeededCount}/${j.totalCount}</span>
+                            </div>
+                            <div class="small text-muted text-truncate mt-1">${escapeHtml(j.filterSummary)} · ${escapeHtml(j.model)}</div>
+                        </div>`;
+                }).join('');
+                $('#batch-history-list').html(html);
+            }
+
+            $(document).on('click', '.ai-history-row', function () {
+                selectedJobId = $(this).data('job-id');
+                pollBatchJobs();
+            });
+
+            $(document).on('click', '.cancel-job-btn', function () {
+                const jobId = $(this).data('id');
+                $(this).prop('disabled', true);
+                $.post('/Ai/CancelBatch', { jobId }, () => pollBatchJobs());
+            });
+
+            $(document).on('click', '.retry-job-btn', function () {
+                const jobId = $(this).data('id');
+                $(this).prop('disabled', true);
+                $.post('/Ai/RetryFailed', { jobId }, function (res) {
+                    if (!res.success) alert(res.message);
+                    pollBatchJobs();
+                });
+            });
+
+            pollBatchJobs();
+
+            // ── Prompt Manager ────────────────────────────────────
+            $('#btn-save-prompt').click(function () {
+                const prompt = $('#system-prompt-textarea').val();
+                const $btn = $(this).prop('disabled', true);
+                $.post('/Ai/SavePrompt', { prompt }, function (res) {
+                    if (res.success) {
+                        $('#prompt-save-feedback').html(`<span class="text-success"><i class="bi bi-check-circle me-1"></i>${escapeHtml(res.message)}</span>`);
+                        $('#prompt-meta-info').text(`Uzunluk: ${res.length} karakter · Az önce güncellendi`);
+                    } else {
+                        $('#prompt-save-feedback').html(`<span class="text-danger">${escapeHtml(res.message)}</span>`);
+                    }
+                }).always(() => $btn.prop('disabled', false));
+            });
+
+            $('#prompt-file-input').on('change', function () {
+                const file = this.files[0];
+                if (!file) return;
+                const fd = new FormData();
+                fd.append('file', file);
+                $('#prompt-save-feedback').html('<span class="text-info">Dosya yükleniyor...</span>');
+
+                $.ajax({
+                    url: '/Ai/UploadPromptFile',
+                    type: 'POST',
+                    data: fd,
+                    processData: false,
+                    contentType: false,
+                    success: function (res) {
+                        if (res.success) {
+                            $('#system-prompt-textarea').val(res.prompt);
+                            $('#prompt-meta-info').text(`Uzunluk: ${res.length} karakter · Dosyadan yüklendi`);
+                            $('#prompt-save-feedback').html(`<span class="text-success"><i class="bi bi-check-circle me-1"></i>${escapeHtml(res.message)}</span>`);
+                        } else {
+                            $('#prompt-save-feedback').html(`<span class="text-danger">${escapeHtml(res.message)}</span>`);
+                        }
+                    },
+                    error: () => $('#prompt-save-feedback').html('<span class="text-danger">Dosya yüklenemedi.</span>')
+                });
+                this.value = '';
+            });
+
+            $('#btn-reset-prompt').click(function () {
+                if (!confirm('Sistem promptunu varsayılan promt.md içeriğine döndürmek istiyor musunuz?')) return;
+                $.post('/Ai/ResetPrompt', function (res) {
+                    if (res.success) {
+                        $('#system-prompt-textarea').val(res.prompt);
+                        $('#prompt-meta-info').text(`Uzunluk: ${res.length} karakter · Varsayılan yüklendi`);
+                        $('#prompt-save-feedback').html(`<span class="text-success"><i class="bi bi-check-circle me-1"></i>${escapeHtml(res.message)}</span>`);
+                    }
+                });
+            });
+
+            // ── DeepSeek API Config ───────────────────────────────
+            $('#btn-toggle-key-vis').click(function () {
+                const $inp = $('#ds-api-key');
+                const isPwd = $inp.attr('type') === 'password';
+                $inp.attr('type', isPwd ? 'text' : 'password');
+                $(this).find('i').attr('class', isPwd ? 'bi bi-eye-slash' : 'bi bi-eye');
+            });
+
+            $('#btn-save-api-config').click(function () {
+                const $btn = $(this).prop('disabled', true);
+                $.post('/Ai/SaveApiSettings', {
+                    apiKey: $('#ds-api-key').val(),
+                    clearApiKey: $('#ds-clear-key').is(':checked'),
+                    noteModel: $('#ds-note-model').val(),
+                    gameModel: $('#ds-game-model').val()
+                }, function (res) {
+                    if (res.success) {
+                        $('#ds-api-key').val('').attr('placeholder', res.hasApiKey ? `Kayıtlı: ${res.maskedApiKey} (değiştirmek için yeni key girin)` : 'sk-...');
+                        $('#ds-clear-key').prop('checked', false);
+                        $('#ai-key-status-badge').text(res.hasApiKey ? `Aktif (${res.maskedApiKey})` : 'Tanımlı Değil');
+                        $('#ai-note-model-badge').text(res.noteModel);
+                        $('#ai-game-model-badge').text(res.gameModel);
+                        $('#api-config-feedback').html(`<span class="text-success"><i class="bi bi-check-circle me-1"></i>${escapeHtml(res.message)}</span>`);
+                        loadBatchPreview();
+                    }
+                }).fail(() => $('#api-config-feedback').html('<span class="text-danger">Kaydedilemedi.</span>'))
+                  .always(() => $btn.prop('disabled', false));
+            });
+
+            function testModel(model) {
+                $('#api-config-feedback').html(`<span class="text-info"><span class="spinner-border spinner-border-sm me-1"></span> ${escapeHtml(model)} bağlantısı test ediliyor...</span>`);
+                $.post('/Ai/TestConnection', { model }, function (res) {
+                    const cls = res.success ? 'text-success' : 'text-danger';
+                    const icon = res.success ? 'bi-check-circle-fill' : 'bi-x-circle-fill';
+                    $('#api-config-feedback').html(`<span class="${cls}"><i class="bi ${icon} me-1"></i>${escapeHtml(res.message)}</span>`);
+                }).fail(() => $('#api-config-feedback').html('<span class="text-danger">Bağlantı testi sırasında hata oluştu.</span>'));
+            }
+
+            $('#btn-test-api-pro').click(() => testModel($('#ds-note-model').val()));
+            $('#btn-test-api-flash').click(() => testModel($('#ds-game-model').val()));
+        });
+    </script>
+}

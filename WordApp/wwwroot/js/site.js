@@ -126,6 +126,25 @@ function renderMarkdownContent(rawText) {
     return renderMarkdownEnhanced(rawText, { collectHeadings: false }).html;
 }
 
+// Detect whether stored word notes are legacy HTML (from Quill) or Markdown (from DeepSeek AI)
+function isHtmlNoteContent(rawText) {
+    if (!rawText) return false;
+    const trimmed = String(rawText).trim();
+    return /^<(p|div|ul|ol|h[1-6]|blockquote|table|br|strong|em|span)\b/i.test(trimmed);
+}
+
+// Render WordItem.Notes safely whether it is legacy Quill HTML or Markdown
+function renderWordNotes(rawText) {
+    if (!rawText || !String(rawText).trim()) return '';
+    if (isHtmlNoteContent(rawText)) {
+        if (typeof DOMPurify !== 'undefined') {
+            return DOMPurify.sanitize(String(rawText));
+        }
+        return String(rawText);
+    }
+    return renderMarkdownContent(rawText);
+}
+
 // Play audio dynamically using global HTML5 audio player
 function playWordAudio(button, url) {
     if (!url) {

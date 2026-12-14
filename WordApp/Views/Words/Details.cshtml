@@ -64,19 +64,23 @@
         <!-- Notes & Examples Section -->
         <div class="col-lg-8 col-md-12">
             <div class="details-card h-100">
-                <div class="details-card-header">
-                    <i class="bi bi-journal-text text-primary fs-5"></i>
-                    <h3 class="details-card-title">Notlar ve Örnek Cümleler</h3>
+                <div class="details-card-header justify-content-between flex-wrap gap-2">
+                    <div class="d-flex align-items-center gap-2">
+                        <i class="bi bi-journal-text text-primary fs-5"></i>
+                        <h3 class="details-card-title">Notlar ve Örnek Cümleler</h3>
+                    </div>
+                    <button type="button" id="btn-details-ai-generate" class="btn btn-secondary-custom btn-sm-custom py-1 px-3" title="Kayıtlı prompt ile DeepSeek AI notu üret">
+                        <i class="bi bi-cpu-fill text-primary"></i> <span>AI ile Not Üret</span>
+                    </button>
                 </div>
-                <div class="details-card-body p-4 notes-full-content">
-                    @if (!string.IsNullOrEmpty(Model.Notes))
-                    {
-                        @Html.Raw(Model.Notes)
-                    }
-                    else
-                    {
-                        <p class="text-muted italic">Bu kelime için henüz bir çalışma notu veya örnek cümle eklenmemiş.</p>
-                    }
+                <div class="details-card-body p-4 notes-full-content word-notes-md">
+                    <textarea id="raw-word-notes" style="display:none;">@Model.Notes</textarea>
+                    <div id="rendered-word-notes">
+                        @if (string.IsNullOrWhiteSpace(Model.Notes))
+                        {
+                            <p class="text-muted italic">Bu kelime için henüz bir çalışma notu veya örnek cümle eklenmemiş.</p>
+                        }
+                    </div>
                 </div>
             </div>
         </div>
@@ -206,6 +210,41 @@
         $(document).ready(function () {
             const wordId = @Model.Id;
             const wordName = "@Html.Raw(Model.Word.Replace("\"", "\\\""))";
+
+            // Render stored notes (supports both legacy Quill HTML and AI Markdown)
+            function refreshNotesView(rawNotes) {
+                const $target = $("#rendered-word-notes");
+                if (rawNotes && rawNotes.trim()) {
+                    $target.html(renderWordNotes(rawNotes));
+                } else {
+                    $target.html('<p class="text-muted italic">Bu kelime için henüz bir çalışma notu veya örnek cümle eklenmemiş.</p>');
+                }
+            }
+            refreshNotesView($("#raw-word-notes").val());
+
+            // Single-word AI note generator
+            $("#btn-details-ai-generate").click(function () {
+                const existing = ($("#raw-word-notes").val() || "").trim();
+                if (existing && !confirm(`"${wordName}" için mevcut notların üzerine DeepSeek AI ile yeni not yazılsın mı?`)) {
+                    return;
+                }
+                const $btn = $(this).prop("disabled", true);
+                const origHtml = $btn.html();
+                $btn.html('<span class="spinner-border spinner-border-sm me-1"></span> Üretiliyor...');
+
+                $.post("/Ai/GenerateSingleWordNote", { wordId: wordId, saveToWord: true }, function (res) {
+                    if (res.success) {
+                        $("#raw-word-notes").val(res.notes);
+                        refreshNotesView(res.notes);
+                    } else {
+                        alert(res.message || "AI notu oluşturulamadı.");
+                    }
+                }).fail(function () {
+                    alert("AI isteği sırasında bir hata oluştu.");
+                }).always(function () {
+                    $btn.prop("disabled", false).html(origHtml);
+                });
+            });
 
             $("#btn-details-toggle-review").click(function () {
                 const $btn = $(this).prop("disabled", true);

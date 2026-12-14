@@ -93,9 +93,31 @@
         </div>
 
         <div class="mb-4">
-            <label class="form-label text-muted fw-500">Notlar ve Örnek Cümleler</label>
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                <label class="form-label text-muted fw-500 mb-0">Notlar ve Örnek Cümleler</label>
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <div class="btn-group btn-group-sm" role="group">
+                        <button type="button" class="btn btn-secondary-custom" id="btn-mode-md">Markdown</button>
+                        <button type="button" class="btn btn-secondary-custom" id="btn-mode-quill">Zengin Metin</button>
+                    </div>
+                    <button type="button" id="btn-edit-ai-generate" class="btn btn-secondary-custom btn-sm-custom py-1 px-2">
+                        <i class="bi bi-cpu-fill text-primary"></i> AI ile Üret
+                    </button>
+                </div>
+            </div>
+
+            <!-- Markdown Editor + Live Preview -->
+            <div id="md-editor-wrapper" style="display:none;">
+                <textarea id="md-notes-input" class="form-control filter-control mb-2" rows="12" style="font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.9rem;" placeholder="Markdown formatında kelime notları..."></textarea>
+                <div class="small text-muted mb-1">Canlı Önizleme</div>
+                <div id="md-notes-preview" class="word-notes-md p-3 rounded-3 border border-secondary border-opacity-25" style="max-height: 280px; overflow-y: auto;"></div>
+            </div>
+
             <!-- Quill Editor Container -->
-            <div id="editor-container"></div>
+            <div id="quill-editor-wrapper">
+                <div id="editor-container"></div>
+            </div>
+
             <!-- Hidden textarea to bind with model -->
             <textarea asp-for="Notes" style="display:none;" id="notes-textarea"></textarea>
             <span asp-validation-for="Notes" class="text-danger small"></span>
@@ -177,18 +199,87 @@
                 }
             });
 
-            // Load existing notes HTML into Quill editor
-            var initialContent = $("#notes-textarea").val();
-            if (initialContent) {
-                quill.root.innerHTML = initialContent;
+            // Load existing notes into either Markdown mode or Quill HTML mode
+            var initialContent = $("#notes-textarea").val() || "";
+            var editorMode = (initialContent && isHtmlNoteContent(initialContent)) ? "quill" : "md";
+
+            function updateMdPreview() {
+                var val = $("#md-notes-input").val();
+                $("#md-notes-preview").html(val.trim() ? renderWordNotes(val) : '<span class="text-muted small">Önizleme burada görünür...</span>');
             }
 
-            // Bind Quill content to hidden textarea on form submit
+            function setEditorMode(mode) {
+                editorMode = mode;
+                if (mode === "md") {
+                    $("#md-editor-wrapper").show();
+                    $("#quill-editor-wrapper").hide();
+                    $("#btn-mode-md").addClass("active btn-indigo").removeClass("btn-secondary-custom");
+                    $("#btn-mode-quill").removeClass("active btn-indigo").addClass("btn-secondary-custom");
+                    updateMdPreview();
+                } else {
+                    $("#md-editor-wrapper").hide();
+                    $("#quill-editor-wrapper").show();
+                    $("#btn-mode-quill").addClass("active btn-indigo").removeClass("btn-secondary-custom");
+                    $("#btn-mode-md").removeClass("active btn-indigo").addClass("btn-secondary-custom");
+                }
+            }
+
+            if (editorMode === "quill") {
+                quill.root.innerHTML = initialContent;
+                $("#md-notes-input").val(initialContent);
+            } else {
+                $("#md-notes-input").val(initialContent);
+                if (initialContent) quill.root.innerHTML = renderWordNotes(initialContent);
+            }
+            setEditorMode(editorMode);
+
+            $("#md-notes-input").on("input", updateMdPreview);
+
+            $("#btn-mode-md").click(function () {
+                if (editorMode === "quill") {
+                    var html = quill.root.innerHTML === '<p><br></p>' ? '' : quill.root.innerHTML;
+                    $("#md-notes-input").val(html);
+                }
+                setEditorMode("md");
+            });
+
+            $("#btn-mode-quill").click(function () {
+                if (editorMode === "md") {
+                    var md = $("#md-notes-input").val();
+                    quill.root.innerHTML = md ? renderWordNotes(md) : '';
+                }
+                setEditorMode("quill");
+            });
+
+            $("#btn-edit-ai-generate").click(function () {
+                const $btn = $(this).prop("disabled", true);
+                const orig = $btn.html();
+                $btn.html('<span class="spinner-border spinner-border-sm"></span> Üretiliyor...');
+                $.post("/Ai/GenerateSingleWordNote", { wordId: @(Model?.Id ?? 0), saveToWord: false }, function (res) {
+                    if (res.success) {
+                        $("#md-notes-input").val(res.notes);
+                        setEditorMode("md");
+                        updateMdPreview();
+                    } else {
+                        alert(res.message || "AI notu oluşturulamadı.");
+                    }
+                }).fail(function () {
+                    alert("AI isteği başarısız oldu.");
+                }).always(function () {
+                    $btn.prop("disabled", false).html(orig);
+                });
+            });
+
+            // Bind active editor content to hidden textarea on form submit
             var form = document.getElementById('wordForm');
             form.onsubmit = function () {
                 reindexFormRows();
                 var notesTextarea = document.getElementById('notes-textarea');
-                notesTextarea.value = quill.root.innerHTML === '<p><br></p>' ? '' : quill.root.innerHTML;
+                if (editorMode === "md") {
+                    notesTextarea.value = $("#md-notes-input").val().trim();
+                } else {
+                    notesTextarea.value = quill.root.innerHTML === '<p><br></p>' ? '' : quill.root.innerHTML;
+                }
             };
         });
     </script>
