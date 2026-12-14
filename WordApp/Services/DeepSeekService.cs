@@ -282,17 +282,18 @@ namespace WordApp.Services
                         ModelUsed = model
                     };
                 }
-                catch (OperationCanceledException)
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
                     throw;
                 }
                 catch (Exception ex)
                 {
+                    bool isTimeout = ex is TaskCanceledException or OperationCanceledException;
                     if (attempt < maxAttempts)
                     {
                         var delaySeconds = attempt * 3;
-                        _logger.LogWarning(ex, "DeepSeek request failed (attempt {Attempt}/{Max}). Retrying in {Delay}s...",
-                            attempt, maxAttempts, delaySeconds);
+                        _logger.LogWarning(ex, "DeepSeek request {Kind} (attempt {Attempt}/{Max}). Retrying in {Delay}s...",
+                            isTimeout ? "timed out" : "failed", attempt, maxAttempts, delaySeconds);
                         await Task.Delay(TimeSpan.FromSeconds(delaySeconds), cancellationToken);
                         continue;
                     }
@@ -301,7 +302,9 @@ namespace WordApp.Services
                     return new DeepSeekChatResult
                     {
                         Success = false,
-                        ErrorMessage = $"Bağlantı hatası: {ex.Message}",
+                        ErrorMessage = isTimeout
+                            ? "DeepSeek API zaman aşımına uğradı (yanıt çok uzun sürdü)."
+                            : $"Bağlantı hatası: {ex.Message}",
                         ModelUsed = model
                     };
                 }

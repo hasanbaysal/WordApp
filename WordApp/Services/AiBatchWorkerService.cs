@@ -177,7 +177,14 @@ namespace WordApp.Services
                     if (jobCts.Token.IsCancellationRequested)
                         break;
 
-                    await semaphore.WaitAsync(jobCts.Token);
+                    try
+                    {
+                        await semaphore.WaitAsync(jobCts.Token);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        break;
+                    }
 
                     tasks.Add(Task.Run(async () =>
                     {
@@ -193,11 +200,19 @@ namespace WordApp.Services
                                 dbLock,
                                 jobCts.Token);
                         }
+                        catch (OperationCanceledException) when (jobCts.Token.IsCancellationRequested)
+                        {
+                            // Normal cancellation
+                        }
+                        catch (Exception ex)
+                        {
+                            _logger.LogError(ex, "Unexpected error in AI batch item #{ItemId} (job #{JobId}).", itemId, jobId);
+                        }
                         finally
                         {
                             semaphore.Release();
                         }
-                    }, jobCts.Token));
+                    }, CancellationToken.None));
                 }
 
                 try
@@ -313,13 +328,16 @@ namespace WordApp.Services
             DeepSeekChatResult aiResult;
             try
             {
+                using var itemTimeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                itemTimeoutCts.CancelAfter(TimeSpan.FromMinutes(4));
+
                 using var aiScope = _serviceProvider.CreateScope();
                 var deepSeek = aiScope.ServiceProvider.GetRequiredService<IDeepSeekService>();
-                aiResult = await deepSeek.GenerateWordNoteAsync(wordText, systemPrompt, apiKey, model, cancellationToken);
+                aiResult = await deepSeek.GenerateWordNoteAsync(wordText, systemPrompt, apiKey, model, itemTimeoutCts.Token);
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                // Revert item to Pending on cancel
+                // Revert item to Pending on explicit cancel / shutdown
                 await dbLock.WaitAsync(CancellationToken.None);
                 try
                 {
@@ -337,6 +355,22 @@ namespace WordApp.Services
                     dbLock.Release();
                 }
                 throw;
+            }
+            catch (OperationCanceledException)
+            {
+                aiResult = new DeepSeekChatResult
+                {
+                    Success = false,
+                    ErrorMessage = "Kelime işlemi 4 dakikalık zaman aşımına uğradı (tekrar denenebilir)."
+                };
+            }
+            catch (Exception ex)
+            {
+                aiResult = new DeepSeekChatResult
+                {
+                    Success = false,
+                    ErrorMessage = $"Beklenmeyen hata: {ex.Message}"
+                };
             }
 
             await dbLock.WaitAsync(CancellationToken.None);
