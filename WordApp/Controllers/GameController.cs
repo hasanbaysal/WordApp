@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using WordApp.Data;
 using WordApp.Models;
 using WordApp.Services;
@@ -20,15 +21,18 @@ namespace WordApp.Controllers
         private readonly ApplicationDbContext _context;
         private readonly IAiSettingsService _settingsService;
         private readonly IDeepSeekService _deepSeekService;
+        private readonly ILogger<GameController> _logger;
 
         public GameController(
             ApplicationDbContext context,
             IAiSettingsService settingsService,
-            IDeepSeekService deepSeekService)
+            IDeepSeekService deepSeekService,
+            ILogger<GameController> logger)
         {
             _context = context;
             _settingsService = settingsService;
             _deepSeekService = deepSeekService;
+            _logger = logger;
         }
 
         // GET: /Game
@@ -153,6 +157,7 @@ namespace WordApp.Controllers
             var formsSummary = string.Join(", ", word.GetForms().Select(f => $"{f.Type} ({f.Level})"));
             var cleanNotesSnippet = StripHtmlAndTrim(word.Notes, 500);
 
+            string? aiFailureReason = null;
             if (useAi && settings.HasApiKey)
             {
                 var (systemPrompt, userPrompt) = BuildEvaluationPrompts(mode, word.Word, formsSummary, cleanNotesSnippet, userAnswer.Trim());
@@ -162,8 +167,9 @@ namespace WordApp.Controllers
                     apiKey: settings.ApiKey,
                     model: settings.GameModel,
                     jsonMode: true,
-                    maxTokens: 512,
+                    maxTokens: 2048,
                     temperature: 0.2,
+                    disableThinking: true,
                     cancellationToken: cancellationToken);
 
                 if (aiRes.Success && TryParseEvaluationJson(aiRes.Content, out var parsed))
@@ -181,10 +187,15 @@ namespace WordApp.Controllers
                         suggestedSrsScore = parsed.SuggestedSrsScore
                     });
                 }
+
+                aiFailureReason = aiRes.Success
+                    ? "AI yanıtı JSON formatında çözümlenemedi."
+                    : (aiRes.ErrorMessage ?? "Bilinmeyen AI hatası.");
+                _logger.LogWarning("Game EvaluateAnswer AI fallback triggered for word '{Word}': {Reason}", word.Word, aiFailureReason);
             }
 
             // Graceful local fallback when API key is not configured or temporarily unavailable
-            return Json(EvaluateLocally(word, mode, userAnswer.Trim(), cleanNotesSnippet, settings.HasApiKey));
+            return Json(EvaluateLocally(word, mode, userAnswer.Trim(), cleanNotesSnippet, settings.HasApiKey, aiFailureReason));
         }
 
         // POST: /Game/GenerateContextBatch
@@ -252,8 +263,9 @@ Keep sentences natural, clear, and unambiguously pointing to the target word.
                     apiKey: settings.ApiKey,
                     model: settings.GameModel,
                     jsonMode: true,
-                    maxTokens: 1600,
+                    maxTokens: 4096,
                     temperature: 0.5,
+                    disableThinking: true,
                     cancellationToken: cancellationToken);
 
                 if (aiRes.Success && TryParseContextBatchJson(aiRes.Content, orderedWords, out var aiQuestions))
@@ -553,10 +565,10 @@ Rules:
             }
         }
 
-        private static object EvaluateLocally(WordItem word, string mode, string userAnswer, string notesSnippet, bool hadApiKey)
+        private static object EvaluateLocally(WordItem word, string mode, string userAnswer, string notesSnippet, bool hadApiKey, string? aiFailureReason = null)
         {
             var noteSuffix = hadApiKey
-                ? " (DeepSeek API'ye şu an ulaşılamadığı için yerel kontrol yapıldı.)"
+                ? $" (AI yerel moda düştü: {aiFailureReason ?? "bağlantı hatası"})"
                 : " (AI değerlendirmesi için AI Stüdyo'dan DeepSeek API key ekleyin.)";
 
             if (string.Equals(mode, "sentence", StringComparison.OrdinalIgnoreCase))

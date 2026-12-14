@@ -16,6 +16,8 @@ namespace WordApp.Services
     {
         public bool Success { get; set; }
         public string Content { get; set; } = string.Empty;
+        public string ReasoningContent { get; set; } = string.Empty;
+        public string? FinishReason { get; set; }
         public string? ErrorMessage { get; set; }
         public int PromptTokens { get; set; }
         public int CompletionTokens { get; set; }
@@ -39,6 +41,7 @@ namespace WordApp.Services
             bool jsonMode = false,
             int maxTokens = 2048,
             double? temperature = null,
+            bool disableThinking = false,
             CancellationToken cancellationToken = default);
 
         Task<(bool Success, string Message)> TestConnectionAsync(
@@ -79,7 +82,7 @@ namespace WordApp.Services
                 apiKey: apiKey,
                 model: model,
                 jsonMode: false,
-                maxTokens: 4096,
+                maxTokens: 8192,
                 temperature: null,
                 cancellationToken: cancellationToken);
         }
@@ -89,19 +92,32 @@ namespace WordApp.Services
             string model,
             CancellationToken cancellationToken = default)
         {
+            var isFlash = model.Contains("flash", StringComparison.OrdinalIgnoreCase);
             var result = await SendChatAsync(
-                systemPrompt: "Respond briefly with OK.",
+                systemPrompt: "Reply with OK only.",
                 userPrompt: "Ping",
                 apiKey: apiKey,
                 model: model,
                 jsonMode: false,
-                maxTokens: 16,
-                temperature: 0,
+                maxTokens: isFlash ? 256 : 1024,
+                temperature: null,
+                disableThinking: isFlash,
                 cancellationToken: cancellationToken);
 
-            return result.Success
-                ? (true, $"Bağlantı başarılı! Model: {result.ModelUsed} (Yanıt: {result.Content.Trim()})")
-                : (false, result.ErrorMessage ?? "DeepSeek API bağlantısı başarısız.");
+            if (result.Success)
+            {
+                var replyPreview = result.Content.Trim();
+                if (replyPreview.Length > 40) replyPreview = replyPreview[..40] + "...";
+                return (true, $"Bağlantı başarılı! Model: {result.ModelUsed} (Yanıt: {replyPreview})");
+            }
+
+            // If a heavy thinking model still returned valid HTTP 200 reasoning tokens, connection itself is healthy
+            if (!string.IsNullOrWhiteSpace(result.ReasoningContent))
+            {
+                return (true, $"Bağlantı başarılı! Model: {result.ModelUsed} (Düşünme yanıtı alındı, {result.CompletionTokens} token)");
+            }
+
+            return (false, result.ErrorMessage ?? "DeepSeek API bağlantısı başarısız.");
         }
 
         public async Task<DeepSeekChatResult> SendChatAsync(
@@ -112,6 +128,7 @@ namespace WordApp.Services
             bool jsonMode = false,
             int maxTokens = 2048,
             double? temperature = null,
+            bool disableThinking = false,
             CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrWhiteSpace(apiKey))
@@ -143,7 +160,14 @@ namespace WordApp.Services
                 payloadDict["response_format"] = new { type = "json_object" };
             }
 
-            if (temperature.HasValue && !model.Contains("reasoner", StringComparison.OrdinalIgnoreCase))
+            if (disableThinking && model.Contains("flash", StringComparison.OrdinalIgnoreCase))
+            {
+                payloadDict["thinking"] = new { type = "disabled" };
+            }
+
+            if (temperature.HasValue &&
+                !model.Contains("reasoner", StringComparison.OrdinalIgnoreCase) &&
+                !model.Contains("v4-pro", StringComparison.OrdinalIgnoreCase))
             {
                 payloadDict["temperature"] = temperature.Value;
             }
@@ -169,14 +193,26 @@ namespace WordApp.Services
                         var root = doc.RootElement;
 
                         string content = string.Empty;
+                        string reasoningContent = string.Empty;
+                        string? finishReason = null;
                         if (root.TryGetProperty("choices", out var choices) &&
                             choices.ValueKind == JsonValueKind.Array &&
                             choices.GetArrayLength() > 0)
                         {
-                            var msg = choices[0].GetProperty("message");
+                            var firstChoice = choices[0];
+                            if (firstChoice.TryGetProperty("finish_reason", out var frProp) && frProp.ValueKind == JsonValueKind.String)
+                            {
+                                finishReason = frProp.GetString();
+                            }
+
+                            var msg = firstChoice.GetProperty("message");
                             if (msg.TryGetProperty("content", out var contentProp) && contentProp.ValueKind == JsonValueKind.String)
                             {
                                 content = contentProp.GetString() ?? string.Empty;
+                            }
+                            if (msg.TryGetProperty("reasoning_content", out var rcProp) && rcProp.ValueKind == JsonValueKind.String)
+                            {
+                                reasoningContent = rcProp.GetString() ?? string.Empty;
                             }
                         }
 
@@ -196,10 +232,18 @@ namespace WordApp.Services
 
                         if (string.IsNullOrWhiteSpace(content))
                         {
+                            var emptyReason = finishReason == "length" && !string.IsNullOrWhiteSpace(reasoningContent)
+                                ? "Model tüm token bütçesini düşünme (reasoning) aşamasında tükettiği için son içerik boş kaldı (max_tokens yetersiz)."
+                                : "DeepSeek API boş yanıt döndürdü.";
+
                             return new DeepSeekChatResult
                             {
                                 Success = false,
-                                ErrorMessage = "DeepSeek API boş yanıt döndürdü.",
+                                ReasoningContent = reasoningContent.Trim(),
+                                FinishReason = finishReason,
+                                PromptTokens = promptTokens,
+                                CompletionTokens = completionTokens,
+                                ErrorMessage = emptyReason,
                                 ModelUsed = modelUsed
                             };
                         }
@@ -208,6 +252,8 @@ namespace WordApp.Services
                         {
                             Success = true,
                             Content = content.Trim(),
+                            ReasoningContent = reasoningContent.Trim(),
+                            FinishReason = finishReason,
                             PromptTokens = promptTokens,
                             CompletionTokens = completionTokens,
                             ModelUsed = modelUsed
