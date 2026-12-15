@@ -418,14 +418,17 @@
                 }
 
                 const isRunning = job.status === 'Running' || job.status === 'Pending';
-                const canRetry = !isRunning && (job.failedCount > 0 || (job.status === 'Cancelled' && job.processedCount < job.totalCount));
+                const canRetry = !isRunning && (job.failedCount > 0 || job.processedCount < job.totalCount);
 
                 let actionsHtml = '';
                 if (isRunning) {
                     actionsHtml += `<button type="button" class="btn btn-danger btn-sm-custom py-1 px-3 cancel-job-btn" data-id="${job.id}"><i class="bi bi-stop-circle"></i> Durdur</button>`;
                 }
                 if (canRetry) {
-                    actionsHtml += `<button type="button" class="btn btn-warning btn-sm-custom py-1 px-3 retry-job-btn" data-id="${job.id}"><i class="bi bi-arrow-repeat"></i> Kalanları / Hatalıları Tekrar Dene</button>`;
+                    actionsHtml += `<button type="button" class="btn btn-warning btn-sm-custom py-1 px-3 retry-job-btn" data-id="${job.id}"><i class="bi bi-play-circle-fill"></i> Kalanlara Devam Et (${job.totalCount - job.succeededCount - job.skippedCount})</button>`;
+                }
+                if (!isRunning) {
+                    actionsHtml += `<button type="button" class="btn btn-secondary-custom btn-sm-custom text-danger py-1 px-2 delete-job-btn" data-id="${job.id}" title="Bu batch kaydını sil"><i class="bi bi-trash"></i></button>`;
                 }
 
                 let itemsHtml = '';
@@ -467,7 +470,7 @@
                         </span>
                     </div>
 
-                    ${job.currentWord ? `<div class="small text-primary mb-2"><span class="spinner-border spinner-border-sm me-1"></span> Şu an işleniyor: <strong>${escapeHtml(job.currentWord)}</strong></div>` : ''}
+                    ${isRunning && job.currentWord ? `<div class="small text-primary mb-2"><span class="spinner-border spinner-border-sm me-1"></span> Şu an işleniyor: <strong>${escapeHtml(job.currentWord)}</strong></div>` : ''}
                     ${job.errorMessage ? `<div class="alert alert-danger border-0 bg-danger bg-opacity-10 text-danger small py-2 px-3 mb-2">${escapeHtml(job.errorMessage)}</div>` : ''}
                     ${itemsHtml}
                 `);
@@ -513,6 +516,20 @@
                 $.post('/Ai/RetryFailed', { jobId }, function (res) {
                     if (!res.success) alert(res.message);
                     pollBatchJobs();
+                });
+            });
+
+            $(document).on('click', '.delete-job-btn', function () {
+                const jobId = $(this).data('id');
+                if (!confirm(`Batch #${jobId} kaydını geçmişten silmek istediğinize emin misiniz? (Üretilmiş kelime notları silinmez.)`)) return;
+                $(this).prop('disabled', true);
+                $.post('/Ai/DeleteBatch', { jobId }, function (res) {
+                    if (res.success) {
+                        if (selectedJobId === jobId) selectedJobId = null;
+                        pollBatchJobs();
+                    } else {
+                        alert(res.message || 'Silinemedi.');
+                    }
                 });
             });
 

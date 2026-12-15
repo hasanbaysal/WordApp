@@ -336,7 +336,9 @@ namespace WordApp.Controllers
                 return Json(new { success = false, message = "Bu işlem zaten çalışıyor." });
 
             var retryable = job.Items
-                .Where(i => i.Status == AiBatchItemStatus.Failed || i.Status == AiBatchItemStatus.Pending)
+                .Where(i => i.Status == AiBatchItemStatus.Failed
+                         || i.Status == AiBatchItemStatus.Pending
+                         || i.Status == AiBatchItemStatus.Processing)
                 .ToList();
 
             if (retryable.Count == 0)
@@ -351,6 +353,7 @@ namespace WordApp.Controllers
 
             job.Status = AiBatchJobStatus.Pending;
             job.CompletedAt = null;
+            job.CurrentWord = null;
             job.ErrorMessage = null;
             job.FailedCount = 0;
             job.ProcessedCount = job.Items.Count(i => i.Status == AiBatchItemStatus.Completed || i.Status == AiBatchItemStatus.Skipped);
@@ -363,6 +366,24 @@ namespace WordApp.Controllers
                 success = true,
                 message = $"{retryable.Count} kelime tekrar kuyruğa alındı (#{job.Id})."
             });
+        }
+
+        // POST: /Ai/DeleteBatch
+        [HttpPost]
+        public async Task<IActionResult> DeleteBatch([FromForm] int jobId, CancellationToken cancellationToken)
+        {
+            var job = await _context.AiBatchJobs.FindAsync(new object[] { jobId }, cancellationToken);
+            if (job == null)
+                return Json(new { success = false, message = "Batch işi bulunamadı." });
+
+            if (job.Status == AiBatchJobStatus.Running || job.Status == AiBatchJobStatus.Pending)
+            {
+                _batchQueue.CancelJob(jobId);
+            }
+
+            _context.AiBatchJobs.Remove(job);
+            await _context.SaveChangesAsync(cancellationToken);
+            return Json(new { success = true, message = $"Batch #{jobId} geçmişten silindi." });
         }
 
         // GET: /Ai/GetBatchJobs

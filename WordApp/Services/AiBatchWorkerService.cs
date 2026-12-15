@@ -449,10 +449,18 @@ namespace WordApp.Services
             {
                 using var scope = _serviceProvider.CreateScope();
                 var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-                var job = await db.AiBatchJobs.FindAsync(jobId);
+                var job = await db.AiBatchJobs
+                    .Include(j => j.Items)
+                    .FirstOrDefaultAsync(j => j.Id == jobId);
                 if (job != null)
                 {
+                    foreach (var stuck in job.Items.Where(i => i.Status == AiBatchItemStatus.Processing))
+                    {
+                        stuck.Status = AiBatchItemStatus.Pending;
+                    }
+                    RecalculateCounters(job);
                     job.Status = AiBatchJobStatus.Failed;
+                    job.CurrentWord = null;
                     job.ErrorMessage = errorMessage;
                     job.CompletedAt = DateTime.UtcNow;
                     await db.SaveChangesAsync();
