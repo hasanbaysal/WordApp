@@ -17,6 +17,7 @@ namespace WordApp.Services
         public WordLevel? Level { get; set; }
         public bool? IsLearned { get; set; }
         public bool? DueOnly { get; set; }
+        public bool? HasNotes { get; set; }
     }
 
     public static class WordFilterHelper
@@ -77,6 +78,11 @@ namespace WordApp.Services
                 query = query.Where(w => w.IsLearned && w.NextReviewDate != null && w.NextReviewDate.Value <= today);
             }
 
+            if (criteria.HasNotes == true)
+                query = query.Where(w => w.Notes != null && w.Notes.Trim() != "");
+            else if (criteria.HasNotes == false)
+                query = query.Where(w => w.Notes == null || w.Notes.Trim() == "");
+
             if (context.Database.IsNpgsql())
             {
                 using var formsFilter = BuildFormsFilter(criteria.Type, criteria.Level);
@@ -130,7 +136,11 @@ namespace WordApp.Services
                 parts.Add("Durum: Öğrenilmedi");
             if (criteria.DueOnly == true)
                 parts.Add("Sadece Tekrarlar");
-            if (onlyEmptyNotes)
+            if (criteria.HasNotes == true)
+                parts.Add("Not: Dolu");
+            else if (criteria.HasNotes == false)
+                parts.Add("Not: Boş");
+            if (onlyEmptyNotes && criteria.HasNotes != false)
                 parts.Add("Sadece Notu Boş");
 
             return parts.Count > 0 ? string.Join(" · ", parts) : "Tüm Kelimeler";

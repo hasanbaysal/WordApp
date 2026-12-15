@@ -163,6 +163,7 @@ namespace WordApp.Controllers
             WordLevel? level,
             bool? isLearned,
             bool? dueOnly,
+            bool? hasNotes = null,
             bool overwriteExisting = false,
             int? limit = null,
             CancellationToken cancellationToken = default)
@@ -173,7 +174,8 @@ namespace WordApp.Controllers
                 Type = type,
                 Level = level,
                 IsLearned = isLearned,
-                DueOnly = dueOnly
+                DueOnly = dueOnly,
+                HasNotes = hasNotes
             };
 
             var matched = await WordFilterHelper.QueryMatchingWordsAsync(_context, criteria, false, null, cancellationToken);
@@ -212,6 +214,7 @@ namespace WordApp.Controllers
             [FromForm] WordLevel? level,
             [FromForm] bool? isLearned,
             [FromForm] bool? dueOnly,
+            [FromForm] bool? hasNotes = null,
             [FromForm] bool overwriteExisting = false,
             [FromForm] int? limit = null,
             [FromForm] string? model = null,
@@ -233,7 +236,8 @@ namespace WordApp.Controllers
                 Type = type,
                 Level = level,
                 IsLearned = isLearned,
-                DueOnly = dueOnly
+                DueOnly = dueOnly,
+                HasNotes = hasNotes
             };
 
             var matched = await WordFilterHelper.QueryMatchingWordsAsync(_context, criteria, false, null, cancellationToken);

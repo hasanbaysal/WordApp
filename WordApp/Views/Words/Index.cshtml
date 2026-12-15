@@ -96,10 +96,10 @@
         <i class="bi bi-filter-left text-primary"></i> Dinamik Filtreleme
     </div>
     <div class="row g-3">
-        <div class="col-md-3 col-sm-6">
+        <div class="col-lg-2 col-md-4 col-sm-6">
             <input type="text" id="search-input" class="form-control filter-control w-100" placeholder="Kelime ara..." />
         </div>
-        <div class="col-md-2 col-sm-6">
+        <div class="col-lg-2 col-md-4 col-sm-6">
             <select id="type-select" class="form-select filter-control w-100">
                 <option value="">Tüm Türler</option>
                 @foreach (var type in Enum.GetValues<WordType>())
@@ -108,7 +108,7 @@
                 }
             </select>
         </div>
-        <div class="col-md-2 col-sm-6">
+        <div class="col-lg-2 col-md-4 col-sm-6">
             <select id="level-select" class="form-select filter-control w-100">
                 <option value="">Tüm Seviyeler</option>
                 @foreach (var level in Enum.GetValues<WordLevel>())
@@ -117,17 +117,24 @@
                 }
             </select>
         </div>
-        <div class="col-md-2 col-sm-6">
+        <div class="col-lg-2 col-md-4 col-sm-6">
             <select id="status-select" class="form-select filter-control w-100">
                 <option value="">Öğrenme Durumu</option>
                 <option value="true">Öğrenildi</option>
                 <option value="false">Öğrenilmedi</option>
             </select>
         </div>
-        <div class="col-md-3 col-sm-12 d-flex gap-2 align-items-center">
-            <div class="form-check form-switch pt-2">
+        <div class="col-lg-2 col-md-4 col-sm-6">
+            <select id="notes-select" class="form-select filter-control w-100">
+                <option value="">Not Durumu</option>
+                <option value="true">Notu Dolu</option>
+                <option value="false">Notu Boş</option>
+            </select>
+        </div>
+        <div class="col-lg-2 col-md-4 col-sm-6 d-flex gap-2 align-items-center">
+            <div class="form-check form-switch pt-1">
                 <input class="form-check-input" type="checkbox" id="due-checkbox">
-                <label class="form-check-label text-warning fw-500" for="due-checkbox">Sadece Tekrarlar</label>
+                <label class="form-check-label text-warning fw-500 small" for="due-checkbox">Tekrarlar</label>
             </div>
             <button id="clear-filters" class="btn btn-secondary-custom btn-sm-custom ms-auto" title="Filtreleri Temizle">
                 <i class="bi bi-x-circle"></i>
@@ -506,6 +513,7 @@
                     type:      $("#type-select").val(),
                     level:     $("#level-select").val(),
                     isLearned: $("#status-select").val(),
+                    hasNotes:  $("#notes-select").val(),
                     dueOnly:   $("#due-checkbox").is(":checked")
                 };
             }
@@ -600,7 +608,7 @@
 
             // ── Filter listeners ─────────────────────────────────────
             $("#search-input").on("input", debounce(resetAndLoad, 350));
-            $("#type-select, #level-select, #status-select").on("change", resetAndLoad);
+            $("#type-select, #level-select, #status-select, #notes-select").on("change", resetAndLoad);
             $("#due-checkbox").on("change", resetAndLoad);
 
             // Metric card click - Quick Filter by Due
@@ -614,6 +622,7 @@
                 $("#type-select").val("");
                 $("#level-select").val("");
                 $("#status-select").val("");
+                $("#notes-select").val("");
                 $("#due-checkbox").prop("checked", false);
                 resetAndLoad();
             });

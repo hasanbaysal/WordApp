@@ -54,7 +54,7 @@ namespace WordApp.Controllers
         [HttpGet]
         public async Task<IActionResult> GetWords(
             string? search, WordType? type, WordLevel? level,
-            bool? isLearned, bool? dueOnly,
+            bool? isLearned, bool? dueOnly, bool? hasNotes,
             int page = 1, int pageSize = 100, bool random = false)
         {
             var query = _context.Words.AsQueryable();
@@ -73,6 +73,11 @@ namespace WordApp.Controllers
                 var today = DateOnly.FromDateTime(DateTime.Today);
                 query = query.Where(w => w.IsLearned && w.NextReviewDate != null && w.NextReviewDate.Value <= today);
             }
+
+            if (hasNotes == true)
+                query = query.Where(w => w.Notes != null && w.Notes.Trim() != "");
+            else if (hasNotes == false)
+                query = query.Where(w => w.Notes == null || w.Notes.Trim() == "");
 
             page = Math.Max(1, page);
             pageSize = Math.Clamp(pageSize, 1, 100);

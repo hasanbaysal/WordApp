@@ -1,4 +1,3 @@
-using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
@@ -11,8 +10,6 @@ var builder = WebApplication.CreateBuilder(args);
 // Add services to the container.
 builder.Services.AddControllersWithViews();
 
-builder.Services.AddSingleton<IJwtTokenService, JwtTokenService>();
-builder.Services.AddScoped<IStickyNoteService, StickyNoteService>();
 builder.Services.AddScoped<IAiSettingsService, AiSettingsService>();
 builder.Services.AddScoped<IDeepSeekService, DeepSeekService>();
 builder.Services.AddHttpClient("DeepSeek", client =>
@@ -53,7 +50,7 @@ if (!string.IsNullOrWhiteSpace(dpKeyDir))
     dataProtection.PersistKeysToFileSystem(new DirectoryInfo(dpKeyDir));
 }
 
-// Configure Cookie (Web UI) + JWT Bearer (Desktop Sync API) Authentication
+// Configure Cookie Authentication
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(options =>
     {
@@ -61,10 +58,7 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
         options.AccessDeniedPath = "/Account/Login";
         options.ExpireTimeSpan = TimeSpan.FromDays(10); // Persistent login: 10 days
         options.SlidingExpiration = true; // Sliding expiration: refreshed on every visit
-    })
-    .AddScheme<AuthenticationSchemeOptions, JwtBearerAuthenticationHandler>(
-        JwtBearerAuthenticationHandler.SchemeName,
-        _ => { });
+    });
 
 // Configure Session (for CAPTCHA and 2FA)
 builder.Services.AddSession(options =>
