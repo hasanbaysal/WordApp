@@ -82,7 +82,7 @@ namespace WordApp.Services
                 apiKey: apiKey,
                 model: model,
                 jsonMode: false,
-                maxTokens: 8192,
+                maxTokens: 16384,
                 temperature: null,
                 cancellationToken: cancellationToken);
         }
