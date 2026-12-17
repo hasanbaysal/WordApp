@@ -326,6 +326,9 @@
             let bestStreak = 0;
             let results = [];
             let contextCache = {}; // wordId -> question object
+            let contextInFlight = {}; // wordId -> Promise
+            let contextRequests = []; // active jqXHRs to abort on quit
+            let sessionToken = 0;
             let activeSuggestedSrs = null;
             let currentPoolDesc = '';
 
@@ -427,7 +430,15 @@
                   .always(() => $btn.prop('disabled', false).html(orig));
             });
 
+            function cancelInFlightContext() {
+                sessionToken++;
+                contextRequests.forEach(xhr => { try { xhr.abort(); } catch (_) { } });
+                contextRequests = [];
+                contextInFlight = {};
+            }
+
             function beginSession(words, poolDesc) {
+                cancelInFlightContext();
                 sessionWords = words;
                 currentPoolDesc = poolDesc;
                 currentIdx = 0;
@@ -497,43 +508,79 @@
                 }
             }
 
-            // ── Context Mode Batch Prefetch ───────────────────────
+            // ── Context Mode: 1-by-1 Fetch + Background Prefetch ──
+            function fetchSingleContextQuestion(wordId, token) {
+                if (contextCache[wordId]) {
+                    return Promise.resolve(contextCache[wordId]);
+                }
+                if (contextInFlight[wordId]) {
+                    return contextInFlight[wordId];
+                }
+
+                const promise = new Promise((resolve) => {
+                    const xhr = $.ajax({
+                        url: '/Game/GenerateContextBatch',
+                        type: 'POST',
+                        traditional: true,
+                        data: { wordIds: [wordId], useAi: useAi },
+                        success: function (res) {
+                            if (token !== sessionToken) { resolve(null); return; }
+                            if (res.success && Array.isArray(res.questions)) {
+                                res.questions.forEach(q => {
+                                    q._engine = res.generatedBy;
+                                    contextCache[q.wordId] = q;
+                                });
+                            }
+                            resolve(contextCache[wordId] || null);
+                        },
+                        error: function () {
+                            resolve(null);
+                        },
+                        complete: function () {
+                            delete contextInFlight[wordId];
+                            contextRequests = contextRequests.filter(r => r !== xhr);
+                        }
+                    });
+                    contextRequests.push(xhr);
+                });
+
+                contextInFlight[wordId] = promise;
+                return promise;
+            }
+
+            function prefetchNextContextQuestions(fromIdx, token) {
+                // Silently prepare the next 2 questions in the background while user answers current one
+                for (let offset = 1; offset <= 2; offset++) {
+                    const nextWord = sessionWords[fromIdx + offset];
+                    if (nextWord && !contextCache[nextWord.id] && !contextInFlight[nextWord.id]) {
+                        fetchSingleContextQuestion(nextWord.id, token);
+                    }
+                }
+            }
+
             function loadContextQuestionFor(word) {
+                const myToken = sessionToken;
+
                 if (contextCache[word.id]) {
+                    $('#play-context-loading').hide();
                     renderContextQuestion(contextCache[word.id]);
+                    prefetchNextContextQuestions(currentIdx, myToken);
                     return;
                 }
 
                 $('#play-context-loading').show();
                 $('#play-context-content').hide();
 
-                // Prefetch current + next 4 words in one fast deepseek-flash call
-                const sliceIds = sessionWords.slice(currentIdx, currentIdx + 5).map(x => x.id);
-                $.ajax({
-                    url: '/Game/GenerateContextBatch',
-                    type: 'POST',
-                    traditional: true,
-                    data: { wordIds: sliceIds, useAi: useAi },
-                    success: function (res) {
-                        $('#play-context-loading').hide();
-                        if (res.success && Array.isArray(res.questions)) {
-                            res.questions.forEach(q => {
-                                q._engine = res.generatedBy;
-                                contextCache[q.wordId] = q;
-                            });
-                        }
-                        const q = contextCache[word.id];
-                        if (q) {
-                            renderContextQuestion(q);
-                        } else {
-                            alert('Bağlam sorusu oluşturulamadı, sonraki kelimeye geçiliyor.');
-                            currentIdx++;
-                            loadCurrentQuestion();
-                        }
-                    },
-                    error: function () {
-                        $('#play-context-loading').hide();
-                        alert('Soru yüklenemedi.');
+                fetchSingleContextQuestion(word.id, myToken).then(function (q) {
+                    if (myToken !== sessionToken) return;
+                    $('#play-context-loading').hide();
+                    if (q) {
+                        renderContextQuestion(q);
+                        prefetchNextContextQuestions(currentIdx, myToken);
+                    } else {
+                        alert('Bağlam sorusu oluşturulamadı, sonraki kelimeye geçiliyor.');
+                        currentIdx++;
+                        loadCurrentQuestion();
                     }
                 });
             }
@@ -744,6 +791,7 @@
 
             $('#btn-quit-game').click(function () {
                 if (results.length > 0 && !confirm('Oyundan çıkmak istiyor musunuz?')) return;
+                cancelInFlightContext();
                 $('#game-play-screen').hide();
                 $('#game-setup-screen').show();
             });

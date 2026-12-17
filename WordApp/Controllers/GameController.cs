@@ -264,13 +264,17 @@ Keep sentences natural, clear, and unambiguously pointing to the target word.
 
                 var userPrompt = $"Generate JSON context quiz questions for these learned words:\n{wordListJson}";
 
+                var contextMaxTokens = orderedWords.Count == 1
+                    ? (isHeavyModel ? 4096 : 1024)
+                    : (isHeavyModel ? 8192 : 4096);
+
                 var aiRes = await _deepSeekService.SendChatAsync(
                     systemPrompt: systemPrompt,
                     userPrompt: userPrompt,
                     apiKey: settings.ApiKey,
                     model: settings.GameModel,
                     jsonMode: true,
-                    maxTokens: isHeavyModel ? 8192 : 4096,
+                    maxTokens: contextMaxTokens,
                     temperature: 0.5,
                     disableThinking: true,
                     cancellationToken: cancellationToken);
