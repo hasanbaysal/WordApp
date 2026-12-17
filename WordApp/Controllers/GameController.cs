@@ -160,6 +160,8 @@ namespace WordApp.Controllers
             string? aiFailureReason = null;
             if (useAi && settings.HasApiKey)
             {
+                var isHeavyModel = settings.GameModel.Contains("v4-pro", StringComparison.OrdinalIgnoreCase)
+                                   || settings.GameModel.Contains("reasoner", StringComparison.OrdinalIgnoreCase);
                 var (systemPrompt, userPrompt) = BuildEvaluationPrompts(mode, word.Word, formsSummary, cleanNotesSnippet, userAnswer.Trim());
                 var aiRes = await _deepSeekService.SendChatAsync(
                     systemPrompt: systemPrompt,
@@ -167,7 +169,7 @@ namespace WordApp.Controllers
                     apiKey: settings.ApiKey,
                     model: settings.GameModel,
                     jsonMode: true,
-                    maxTokens: 2048,
+                    maxTokens: isHeavyModel ? 4096 : 2048,
                     temperature: 0.2,
                     disableThinking: true,
                     cancellationToken: cancellationToken);
@@ -225,25 +227,30 @@ namespace WordApp.Controllers
 
             var settings = await _settingsService.GetSettingsAsync(cancellationToken);
 
+            string? aiFailureReason = null;
             if (useAi && settings.HasApiKey && orderedWords.Count > 0)
             {
+                var isHeavyModel = settings.GameModel.Contains("v4-pro", StringComparison.OrdinalIgnoreCase)
+                                   || settings.GameModel.Contains("reasoner", StringComparison.OrdinalIgnoreCase);
+
                 var wordListJson = JsonSerializer.Serialize(orderedWords.Select(w => new
                 {
-                    id = w.Id,
+                    wordId = w.Id,
                     word = w.Word,
                     forms = string.Join(", ", w.GetForms().Select(f => $"{f.Type} ({f.Level})"))
                 }));
 
                 var systemPrompt = """
 You are an expert English vocabulary quiz designer for Turkish learners.
-You MUST respond with valid JSON only.
+You MUST respond with valid JSON only (no markdown fences, no extra text).
 For each word in the input list, create one natural, practical fill-in-the-blank context question (daily life, business, IELTS, or tech context) where the exact target word (or natural form) fits the blank "____".
 Provide 4 options (one is the exact target word, three are plausible same-POS/similar-level distractors that do NOT fit the blank).
+Keep the exact "wordId" integer from the input list for every question.
 Return JSON matching this exact schema:
 {
   "questions": [
     {
-      "wordId": 1,
+      "wordId": 123,
       "sentence": "Natural English sentence with ____ in place of the target word.",
       "sentenceTr": "Turkish translation of the complete sentence (without giving away the English word).",
       "options": ["target", "distractor1", "distractor2", "distractor3"],
@@ -263,7 +270,7 @@ Keep sentences natural, clear, and unambiguously pointing to the target word.
                     apiKey: settings.ApiKey,
                     model: settings.GameModel,
                     jsonMode: true,
-                    maxTokens: 4096,
+                    maxTokens: isHeavyModel ? 8192 : 4096,
                     temperature: 0.5,
                     disableThinking: true,
                     cancellationToken: cancellationToken);
@@ -277,6 +284,11 @@ Keep sentences natural, clear, and unambiguously pointing to the target word.
                         questions = aiQuestions
                     });
                 }
+
+                aiFailureReason = aiRes.Success
+                    ? "AI yanıtı beklenen JSON soru formatında çözümlenemedi."
+                    : (aiRes.ErrorMessage ?? "Bilinmeyen AI hatası.");
+                _logger.LogWarning("Game GenerateContextBatch AI fallback triggered ({Model}): {Reason}", settings.GameModel, aiFailureReason);
             }
 
             // Deterministic local fallback using learned words pool
@@ -307,11 +319,15 @@ Keep sentences natural, clear, and unambiguously pointing to the target word.
                     ? $"({string.Join(", ", w.GetForms().Select(f => $"{f.Level} {f.Type.ToTurkishLabel()}"))}) Bu kelimeyi hatırlıyor musunuz?"
                     : Regex.Replace(hintText, Regex.Escape(w.Word), "____", RegexOptions.IgnoreCase);
 
+                var fallbackNote = settings.HasApiKey && useAi
+                    ? $"AI soru üretimi yerel yedeğe düştü ({aiFailureReason ?? "bağlantı/format hatası"})."
+                    : "Not ipucuna göre doğru İngilizce kelimeyi seçin (DeepSeek API anahtarı eklendiğinde özgün bağlam cümleleri üretilir).";
+
                 return new
                 {
                     wordId = w.Id,
                     sentence = maskedHint,
-                    sentenceTr = "Not ipucuna göre doğru İngilizce kelimeyi seçin (DeepSeek API anahtarı eklendiğinde özgün bağlam cümleleri üretilir).",
+                    sentenceTr = fallbackNote,
                     options,
                     correctOption = w.Word,
                     explanationTr = string.IsNullOrWhiteSpace(hintText)
@@ -515,15 +531,44 @@ Rules:
                     return false;
 
                 var validWordIds = orderedWords.ToDictionary(w => w.Id, w => w.Word);
+                var usedWordIds = new HashSet<int>();
+                int itemIndex = 0;
+
                 foreach (var item in qArr.EnumerateArray())
                 {
-                    if (!item.TryGetProperty("wordId", out var idProp) || !idProp.TryGetInt32(out var wid) || !validWordIds.ContainsKey(wid))
-                        continue;
-
                     var sentence = item.TryGetProperty("sentence", out var sP) ? sP.GetString() ?? "" : "";
                     var sentenceTr = item.TryGetProperty("sentenceTr", out var stP) ? stP.GetString() ?? "" : "";
-                    var correctOption = item.TryGetProperty("correctOption", out var coP) ? coP.GetString() ?? validWordIds[wid] : validWordIds[wid];
+                    var rawCorrect = item.TryGetProperty("correctOption", out var coP) ? coP.GetString() ?? "" : "";
                     var explanationTr = item.TryGetProperty("explanationTr", out var exP) ? exP.GetString() ?? "" : "";
+
+                    // Resolve wordId flexibly: "wordId" int/string -> "id" int/string -> match by correctOption -> positional fallback
+                    int wid = -1;
+                    if (TryReadIntProperty(item, "wordId", out var parsedWid) && validWordIds.ContainsKey(parsedWid))
+                    {
+                        wid = parsedWid;
+                    }
+                    else if (TryReadIntProperty(item, "id", out var parsedId) && validWordIds.ContainsKey(parsedId))
+                    {
+                        wid = parsedId;
+                    }
+                    else if (!string.IsNullOrWhiteSpace(rawCorrect))
+                    {
+                        var byWord = orderedWords.FirstOrDefault(w =>
+                            !usedWordIds.Contains(w.Id) &&
+                            w.Word.Equals(rawCorrect.Trim(), StringComparison.OrdinalIgnoreCase));
+                        if (byWord != null) wid = byWord.Id;
+                    }
+
+                    if (wid == -1 && itemIndex < orderedWords.Count && !usedWordIds.Contains(orderedWords[itemIndex].Id))
+                    {
+                        wid = orderedWords[itemIndex].Id;
+                    }
+
+                    itemIndex++;
+                    if (wid == -1 || !validWordIds.ContainsKey(wid) || usedWordIds.Contains(wid))
+                        continue;
+
+                    var correctOption = string.IsNullOrWhiteSpace(rawCorrect) ? validWordIds[wid] : rawCorrect.Trim();
 
                     var options = new List<string>();
                     if (item.TryGetProperty("options", out var optArr) && optArr.ValueKind == JsonValueKind.Array)
@@ -545,6 +590,7 @@ Rules:
 
                     // Shuffle options
                     options = options.OrderBy(_ => Random.Shared.Next()).ToList();
+                    usedWordIds.Add(wid);
 
                     questions.Add(new
                     {
@@ -633,6 +679,15 @@ Rules:
             }
         }
 
+        private static bool TryReadIntProperty(JsonElement obj, string propName, out int value)
+        {
+            value = 0;
+            if (!obj.TryGetProperty(propName, out var prop)) return false;
+            if (prop.ValueKind == JsonValueKind.Number && prop.TryGetInt32(out value)) return true;
+            if (prop.ValueKind == JsonValueKind.String && int.TryParse(prop.GetString(), out value)) return true;
+            return false;
+        }
+
         private static string ExtractJsonBlock(string raw)
         {
             var trimmed = raw.Trim();
@@ -641,8 +696,16 @@ Rules:
                 var firstNewline = trimmed.IndexOf('\n');
                 if (firstNewline >= 0) trimmed = trimmed[(firstNewline + 1)..];
                 if (trimmed.EndsWith("```")) trimmed = trimmed[..^3];
+                trimmed = trimmed.Trim();
             }
-            return trimmed.Trim();
+
+            var start = trimmed.IndexOf('{');
+            var end = trimmed.LastIndexOf('}');
+            if (start >= 0 && end > start)
+            {
+                return trimmed[start..(end + 1)];
+            }
+            return trimmed;
         }
 
         private static string StripHtmlAndTrim(string? text, int maxLen)

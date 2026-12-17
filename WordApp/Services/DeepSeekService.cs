@@ -155,7 +155,10 @@ namespace WordApp.Services
                 ["stream"] = false
             };
 
-            if (jsonMode)
+            var isHeavyReasoningModel = model.Contains("reasoner", StringComparison.OrdinalIgnoreCase)
+                                        || model.Contains("v4-pro", StringComparison.OrdinalIgnoreCase);
+
+            if (jsonMode && !isHeavyReasoningModel)
             {
                 payloadDict["response_format"] = new { type = "json_object" };
             }
@@ -165,9 +168,7 @@ namespace WordApp.Services
                 payloadDict["thinking"] = new { type = "disabled" };
             }
 
-            if (temperature.HasValue &&
-                !model.Contains("reasoner", StringComparison.OrdinalIgnoreCase) &&
-                !model.Contains("v4-pro", StringComparison.OrdinalIgnoreCase))
+            if (temperature.HasValue && !isHeavyReasoningModel)
             {
                 payloadDict["temperature"] = temperature.Value;
             }
